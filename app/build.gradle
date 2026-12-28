@@ -50,3 +50,21 @@ tasks.register('checkNative') {
     }
 }
 tasks.named('preBuild').configure { dependsOn 'checkNative' }
+
+// Opt in because Robolectric downloads an Android runtime for the host JVM.
+if (providers.gradleProperty('uiTests').isPresent()) {
+    android.testOptions.unitTests.includeAndroidResources = true
+    android.sourceSets.test.java.srcDir 'src/uiTest/java'
+    dependencies {
+        testImplementation 'org.robolectric:robolectric:4.14.1'
+        testImplementation 'androidx.compose.ui:ui-test-junit4'
+    }
+    tasks.withType(Test).configureEach {
+        systemProperty 'user.home', gradle.gradleUserHomeDir.absolutePath
+        systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+        ['https.proxyHost','https.proxyPort','http.proxyHost','http.proxyPort'].each { key ->
+            if (System.getProperty(key)) systemProperty key, System.getProperty(key)
+        }
+        maxHeapSize = '1536m'
+    }
+}

@@ -3,7 +3,7 @@ package io.github.svetka17.livetraductor
 import android.Manifest.permission.RECORD_AUDIO
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.activity.viewModels
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -48,32 +49,16 @@ class MainActivity : ComponentActivity() {
                 if (it) vm.start() else vm.denied()
             }
             var settings by rememberSaveable { mutableStateOf(false) }
-            val colors = if (isSystemInDarkTheme()) darkColorScheme(
-                primary = Color(0xFF79DECA), onPrimary = Color(0xFF00382F),
-                background = Color(0xFF0E1718), surface = Color(0xFF172424),
-                primaryContainer = Color(0xFF17463F), onPrimaryContainer = Color(0xFFAEF6E5),
-                onSurfaceVariant = Color(0xFFB4C7C4), outlineVariant = Color(0xFF374846)
-            ) else lightColorScheme(
-                primary = Color(0xFF006B60), onPrimary = Color.White,
-                background = Color(0xFFF2F6F5), surface = Color.White,
-                primaryContainer = Color(0xFFD8F4EB), onPrimaryContainer = Color(0xFF005247),
-                onSurface = Color(0xFF142D2A), onBackground = Color(0xFF142D2A),
-                onSurfaceVariant = Color(0xFF4A6360), outlineVariant = Color(0xFFD7E1DE)
-            )
-            MaterialTheme(colorScheme = colors) {
-                Surface(Modifier.fillMaxSize(), color = colors.background) {
-                    Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-                        if (settings) {
-                            BackHandler { if (state.idle) settings = false else vm.cancelOperation() }
-                            ModelPage(state, vm) { settings = false }
-                        } else Home(state, vm, { settings = true }) {
-                            when {
-                                state.active -> vm.stop(true)
-                                !state.ready -> settings = true
-                                checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED -> vm.start()
-                                else -> permission.launch(RECORD_AUDIO)
-                            }
-                        }
+            LiveTheme {
+                if (settings) {
+                    BackHandler { if (state.idle) settings = false else vm.cancelOperation() }
+                    ModelPage(state, vm) { settings = false }
+                } else Home(state, vm, { settings = true }) {
+                    when {
+                        state.active -> vm.stop(true)
+                        !state.ready -> settings = true
+                        checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED -> vm.start()
+                        else -> permission.launch(RECORD_AUDIO)
                     }
                 }
             }
@@ -86,13 +71,35 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@Composable internal fun LiveTheme(content: @Composable () -> Unit) {
+    val colors = if (isSystemInDarkTheme()) darkColorScheme(
+        primary = Color(0xFF79DECA), onPrimary = Color(0xFF00382F),
+        background = Color(0xFF0E1718), surface = Color(0xFF172424),
+        primaryContainer = Color(0xFF17463F), onPrimaryContainer = Color(0xFFAEF6E5),
+        onSurfaceVariant = Color(0xFFB4C7C4), outlineVariant = Color(0xFF374846)
+    ) else lightColorScheme(
+        primary = Color(0xFF006B60), onPrimary = Color.White,
+        background = Color(0xFFF2F6F5), surface = Color.White,
+        primaryContainer = Color(0xFFD8F4EB), onPrimaryContainer = Color(0xFF005247),
+        onSurface = Color(0xFF142D2A), onBackground = Color(0xFF142D2A),
+        onSurfaceVariant = Color(0xFF4A6360), outlineVariant = Color(0xFFD7E1DE)
+    )
+    MaterialTheme(colorScheme = colors) {
+        Surface(Modifier.fillMaxSize(), color = colors.background) {
+            Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
+                content()
+            }
+        }
+    }
+}
+
 private val palette @Composable get() = MaterialTheme.colorScheme
 private val type @Composable get() = MaterialTheme.typography
 private val rounded = RoundedCornerShape(20.dp)
 
-@Composable private fun Home(s: Screen, vm: Conversation, settings: () -> Unit, start: () -> Unit) {
+@Composable internal fun Home(s: Screen, vm: Conversation, settings: () -> Unit, start: () -> Unit) {
     var confirm by rememberSaveable { mutableStateOf(false) }
-    val compact = LocalConfiguration.current.screenHeightDp < 510
+    val compact = LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 510.dp.roundToPx() }
     Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 16.dp)) {
         if (!compact) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -200,7 +207,7 @@ private val rounded = RoundedCornerShape(20.dp)
         ProblemText(s.problem)
         if (s.problem == Problem.PERMISSION) TextButton({
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + context.packageName)))
+                ("package:" + context.packageName).toUri()))
         }) { Text(stringResource(R.string.app_settings)) }
     } else Row(Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -259,7 +266,10 @@ private val rounded = RoundedCornerShape(20.dp)
         if (!list.isScrollInProgress && !list.canScrollForward) follow = true
     }
     LaunchedEffect(cards.last(), follow) {
-        if (follow && !dragging) list.scrollToItem(cards.lastIndex, 100000)
+        if (follow && !dragging) {
+            list.scrollToItem(cards.lastIndex)
+            list.scrollBy(Float.MAX_VALUE)
+        }
     }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -286,7 +296,7 @@ private val rounded = RoundedCornerShape(20.dp)
                 }
             }
         }
-        if (!follow) Button({ scope.launch { list.scrollToItem(cards.lastIndex, 100000); follow = true } },
+        if (!follow) Button({ scope.launch { list.scrollToItem(cards.lastIndex); list.scrollBy(Float.MAX_VALUE); follow = true } },
             Modifier.align(Alignment.BottomCenter).padding(8.dp)) { Text(stringResource(R.string.latest)) }
     }
 }

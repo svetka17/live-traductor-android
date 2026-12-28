@@ -42,6 +42,7 @@ class PrivateModels(private val root: File) : ModelStore {
     override fun available() = Pack.entries.filter { file(it).length() == it.size }.toSet()
     override fun remove(pack: Pack) { Files.deleteIfExists(file(pack).toPath()) }
 
+    @android.annotation.SuppressLint("UsableSpace") // Do not evict other apps’ caches for a manual import.
     override fun install(pack: Pack, input: InputStream, checkActive: () -> Unit, validate: (File) -> Unit) {
         root.mkdirs()
         atomicImport(file(pack), input, pack.size, pack.sha, root.usableSpace, checkActive, validate, pack != Pack.MT)

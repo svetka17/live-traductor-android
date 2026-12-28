@@ -38,7 +38,7 @@ data class Screen(
 
 class Conversation(app: Application) : AndroidViewModel(app) {
     private val store = PrivateModels(File(app.noBackupFilesDir, "models"))
-    private val libs = app.applicationInfo.nativeLibraryDir
+    private val libs = app.applicationInfo.nativeLibraryDir.orEmpty()
     private val mic = Microphone()
     private val recognizer = Tiny(store)
     private val engine = Vox(store.file(Pack.MT), libs)
@@ -77,7 +77,7 @@ class Conversation(app: Application) : AndroidViewModel(app) {
         mutable.update { it.copy(active = true, paused = false, problem = null, draining = false) }
         viewModelScope.launch {
             val failure = try {
-                withContext(mt) { engine.prepare() }
+                if (!engine.prepared) withContext(mt) { engine.prepare() }
                 withContext(speech) {
                     if (session.stop.get()) null
                     else session.run(id, s.pair, {

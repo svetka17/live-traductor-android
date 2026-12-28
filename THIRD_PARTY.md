@@ -7,3 +7,5 @@
 * Отдельные [веса перевода](https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B-GGUF) требуют VoxNexus MT Community License 1.0 и Gemma Terms of Use. Условия принимает владелец аккаунта.
 
 Только для личной разработки. Перед любым распространением проверить совместимость лицензий, обязанности по предоставлению исходников GPL, атрибуцию и условия моделей. Веса в приложение не входят.
+
+Только для дополнительных UI-тестов используются Robolectric 4.14.1 (MIT) и Compose UI Test JUnit4 1.8.0 (Apache-2.0). Для проверки на Linux нужны системный FFmpeg с Flite и открытые образцы Piper. Они не входят в APK. Контрольная сумма GGUF взята из [официального списка моделей](https://github.com/VoxNexusAI/voxnexus-mt.cpp/blob/8531fe2f33e425767f623457c1559dd0903e9e1c/tools/voxnexus-mt/mobile-bench/models.json). Ревизия весов e5c0ab2c6e19fe5964a72e528474d7a5d388b95d.

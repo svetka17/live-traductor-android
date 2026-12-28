@@ -75,8 +75,10 @@ class OverLimit : Exception()
 class Vox(private val file: File, private val libs: String) : TranslationEngine {
     // All operations except cancel run serially on the translation worker.
     @Volatile private var handle = 0L
+    val prepared get() = handle != 0L
     override fun prepare() {
         if (handle == 0L) {
+            check(libs.isNotBlank())
             handle = Bridge.loadMt(file.path, libs)
             if (handle == 0L) throw InvalidPack()
         }

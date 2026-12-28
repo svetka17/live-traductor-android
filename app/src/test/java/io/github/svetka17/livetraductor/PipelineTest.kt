@@ -78,7 +78,7 @@ class PipelineTest {
         for (fail in listOf(false, true)) {
             val asr = Recognizer(fail)
             val audio = object : AudioSource {
-                override fun capture(stop: java.util.concurrent.atomic.AtomicBoolean, sample: (Float) -> Unit) {
+                override fun capture(stop: java.util.concurrent.atomic.AtomicBoolean, sample: SampleSink) {
                     repeat(19) { sample(0.5f) }
                     stop.set(true)
                     stop.set(true)
@@ -164,5 +164,41 @@ class PipelineTest {
         queue.offer(draft.copy(final=true, text=text))
         pending.removeFirst().run()
         assertEquals(text.uppercase(), replies.last().text)
+    }
+
+    @Test fun permissionRevokedAndMicLost() {
+        for (permission in listOf(true, false)) {
+            val asr = Recognizer(false)
+            val audio = object : AudioSource {
+                override fun capture(stop: java.util.concurrent.atomic.AtomicBoolean, sample: SampleSink) {
+                    sample(0.1f)
+                    if (permission) throw SecurityException() else error("silenced")
+                }
+            }
+            val issue = Session(asr, audio).run(4, pair, {}, { _, _ -> })
+            assertEquals(if (permission) Problem.PERMISSION else Problem.MIC, issue)
+            assertEquals(1, asr.count)
+            assertEquals(1, asr.finishes)
+        }
+    }
+
+    @Test fun switchKeepsOldFinalWithOriginalPair() {
+        val old = draft.copy(final = true)
+        val new = draft.copy(key = Key(2, 0), pair = pair.swap(), final = true, text = "Да")
+        queue.offer(old)
+        queue.offer(new)
+        pending.removeFirst().run()
+        val cards = replies.fold(Screen(cards = listOf(CardData(old, 1), CardData(new, 2)))) { s, r -> s.receive(r) }.cards
+        assertEquals(listOf(pair, pair.swap()), cards.map { it.phrase.pair })
+        assertEquals(listOf("UNO DOS TRES", "ДА"), cards.map { it.translation })
+        assertTrue(cards.all { it.done })
+    }
+
+    @Test fun overloadSuppressesDraftButKeepsFinal() {
+        queue.offer(draft, audioBacklog = 6)
+        assertTrue(pending.isEmpty())
+        queue.offer(draft.copy(final = true), audioBacklog = 6)
+        pending.removeFirst().run()
+        assertTrue(replies.last().done)
     }
 }

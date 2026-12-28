@@ -12,8 +12,10 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.*
 
+fun interface SampleSink { operator fun invoke(sample: Float) }
+
 interface AudioSource {
-    fun capture(stop: AtomicBoolean, sample: (Float) -> Unit)
+    fun capture(stop: AtomicBoolean, sample: SampleSink)
 }
 
 /** A windowed low-pass FIR before decimation. Filter history and fractional phase survive reads. */
@@ -30,7 +32,7 @@ class Mono16(private val rate: Int) {
         val gain = taps.sum()
         for (i in taps.indices) taps[i] /= gain
     }
-    fun feed(input: ShortArray, count: Int, emit: (Float) -> Unit) {
+    fun feed(input: ShortArray, count: Int, emit: SampleSink) {
         for (i in 0 until count) {
             val value = input[i] / 32768f
             if (rate == 16000) { emit(value); continue }
@@ -64,7 +66,7 @@ class Microphone : AudioSource {
         error("AudioRecord")
     }
 
-    override fun capture(stop: AtomicBoolean, sample: (Float) -> Unit) {
+    override fun capture(stop: AtomicBoolean, sample: SampleSink) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
         val record = open()
         try {
