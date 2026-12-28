@@ -36,3 +36,17 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20250107'
 }
+
+// CPU plugins are discovered with dlopen in applicationInfo.nativeLibraryDir.
+android {
+    sourceSets.main.jniLibs.srcDir '../native-deps/jniLibs'
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+tasks.register('checkNative') {
+    doLast {
+        if (!rootProject.file('native-deps/jniLibs/arm64-v8a/liblive.so').exists()) {
+            throw new GradleException('Run scripts/native.sh before building')
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'checkNative' }
