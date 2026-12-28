@@ -26,8 +26,8 @@ class ModelsTest {
             val result = runCatching {
                 val data = if (i == 0) gzip.copyOf(12) else gzip
                 atomicImport(path, data.inputStream(), if (i==1) 2 else 3,
-                    when(i) { 2 -> "wrong"; 3 -> null; else -> sha },
-                    if (i==4) 0 else Long.MAX_VALUE, { check(i!=5) }, { check(i!=6) })
+                    if (i==2) "wrong" else sha,
+                    if (i==4) 0 else Long.MAX_VALUE, { check(i!=5) }, { check(i!=6) }, compressed = i!=3)
             }
             assertTrue(result.isFailure)
             assertEquals("old", path.readText())
