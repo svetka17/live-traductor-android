@@ -1,0 +1,101 @@
+name: LiveTraductor Android
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['**/*.md', 'qa/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android and Rust tools
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          rustup toolchain install 1.91.1 --profile minimal --target aarch64-linux-android
+      - name: Build native libraries
+        env:
+          RUSTUP_TOOLCHAIN: '1.91.1'
+        run: ./scripts/native.sh
+      - name: Test and build APKs
+        run: |
+          ./gradlew --no-daemon -PuiTests -PreleaseCode="$((GITHUB_RUN_NUMBER + 1))" \
+            -PreleaseName="0.1.$GITHUB_RUN_NUMBER" testDebugUnitTest lintDebug assembleDebug assembleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: build
+    if: github.repository == 'svetka17/live-traductor-android' && github.event.repository.private && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    concurrency: livetraductor-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned
+      - name: Check release target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          sdkmanager "build-tools;35.0.0"
+      - name: Sign on isolated runner
+        env:
+          KEY_B64: ${{ secrets.LT_KEYSTORE_B64 }}
+          KEY_PASS: ${{ secrets.LT_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEY_B64:?Missing LT_KEYSTORE_B64}" "${KEY_PASS:?Missing LT_KEYSTORE_PASSWORD}"
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEY_B64" | base64 --decode > "$key"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          apk="LiveTraductor-0.1.$GITHUB_RUN_NUMBER-arm64-v8a.apk"
+          "$tools/zipalign" -P 16 4 app-release-unsigned.apk aligned.bin
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias livetraductor \
+            --ks-pass env:KEY_PASS --key-pass env:KEY_PASS --out "$apk" aligned.bin
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > manifest.txt
+          grep -F "package: name='io.github.svetka17.livetraductor' versionCode='$((GITHUB_RUN_NUMBER+1))' versionName='0.1.$GITHUB_RUN_NUMBER'" manifest.txt
+          sha256sum "$apk" > SHA256SUMS
+      - name: Publish private GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "v0.1.$GITHUB_RUN_NUMBER" LiveTraductor-*.apk SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes \
+            --title "LiveTraductor 0.1.$GITHUB_RUN_NUMBER" --latest
