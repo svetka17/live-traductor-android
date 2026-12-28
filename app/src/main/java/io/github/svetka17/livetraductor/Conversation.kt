@@ -1,0 +1,207 @@
+package io.github.svetka17.livetraductor
+
+import android.app.Application
+import android.net.Uri
+import android.os.SystemClock
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.zip.ZipException
+
+data class CardData(val phrase: Phrase, val time: Long, val translation: String = "",
+                    val done: Boolean = false, val truncated: Boolean = false, val failed: Boolean = false)
+
+data class Screen(
+    val pair: Direction = Direction(), val packs: Set<Pack> = emptySet(),
+    val cards: List<CardData> = emptyList(), val problem: Problem? = null,
+    val active: Boolean = false, val listening: Boolean = false, val draining: Boolean = false,
+    val translating: Boolean = false, val paused: Boolean = false,
+    val managing: Boolean = false, val testing: Boolean = false, val diagnostic: Translation? = null
+) {
+    val ready get() = packs.ready(pair.from)
+    val idle get() = !active && !draining && !translating && !managing && !testing
+    fun receive(reply: Reply): Screen {
+        val p = reply.phrase
+        val index = cards.indexOfLast { it.phrase.key == p.key }
+        if (index < 0) return this
+        val card = cards[index]
+        if (p.revision != card.phrase.revision || p.final != card.phrase.final ||
+            card.done || card.phrase.text != p.text) return this
+        val replacement = card.copy(translation = reply.text, done = reply.done && p.final,
+            truncated = reply.truncated, failed = reply.failed)
+        return copy(cards = cards.toMutableList().apply { set(index, replacement) })
+    }
+}
+
+class Conversation(app: Application) : AndroidViewModel(app) {
+    private val store = PrivateModels(File(app.noBackupFilesDir, "models"))
+    private val libs = app.applicationInfo.nativeLibraryDir
+    private val mic = Microphone()
+    private val recognizer = Tiny(store)
+    private val engine = Vox(store.file(Pack.MT), libs)
+    private val speech = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val mt = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val mutable = MutableStateFlow(Screen(packs = store.available()))
+    val state = mutable.asStateFlow()
+    private val queue = TranslationQueue(engine, mt.executor, SystemClock::elapsedRealtime,
+        { reply -> mutable.update { it.receive(reply) } },
+        { busy -> mutable.update { it.copy(translating = busy) } })
+    private var current: Session? = null
+    private var serial = 0L
+    private val gate = Any()
+    private var epoch = 0
+    private var operation: Job? = null
+    private var resumeAfterSwitch = false
+    private var foreground = false
+
+    fun foreground(value: Boolean) {
+        foreground = value
+        if (!value) {
+            stop(true)
+            if (state.value.testing) cancelOperation()
+        }
+    }
+
+    fun denied() { mutable.update { it.copy(problem = Problem.PERMISSION) } }
+
+    fun start() {
+        val s = state.value
+        if (!foreground || current != null || !s.ready || s.managing || s.testing) return
+        val session = Session(recognizer, mic)
+        current = session
+        val id = ++serial
+        val token = epoch
+        mutable.update { it.copy(active = true, paused = false, problem = null, draining = false) }
+        viewModelScope.launch {
+            val failure = try {
+                withContext(mt) { engine.prepare() }
+                withContext(speech) {
+                    if (session.stop.get()) null
+                    else session.run(id, s.pair, {
+                        mutable.update { it.copy(listening = it.active && !session.stop.get()) }
+                    }) { phrase, backlog ->
+                        synchronized(gate) {
+                            if (token == epoch) {
+                                mutable.update { screen ->
+                                    val old = screen.cards.lastOrNull()?.takeIf { it.phrase.key == phrase.key }
+                                    val rest = if (old == null) screen.cards else screen.cards.dropLast(1)
+                                    val cards = if (phrase.text.isEmpty()) rest else rest +
+                                        CardData(phrase, old?.time ?: System.currentTimeMillis(), old?.translation.orEmpty())
+                                    screen.copy(cards = cards)
+                                }
+                                if (!queue.offer(phrase, backlog)) {
+                                    session.stop.set(true)
+                                    mutable.update { it.copy(problem = Problem.OVERLOAD) }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: LinkageError) { Problem.INVALID }
+            catch (_: Exception) { Problem.MT }
+            current = null
+            mutable.update { it.copy(active = false, listening = false, draining = false,
+                problem = if (token == epoch) failure ?: it.problem else it.problem) }
+            val restart = resumeAfterSwitch && failure == null
+            resumeAfterSwitch = false
+            if (restart) start()
+        }
+    }
+
+    fun stop(pause: Boolean) {
+        resumeAfterSwitch = false
+        if (current != null) {
+            current?.stop?.set(true)
+            mutable.update { it.copy(active = false, draining = true, listening = false, paused = pause) }
+        } else if (!pause) mutable.update { it.copy(paused = false) }
+    }
+
+    fun change(pair: Direction) {
+        val s = state.value
+        if (s.pair == pair || s.testing || s.managing || s.draining) return
+        if (s.active) {
+            stop(false)
+            resumeAfterSwitch = s.packs.ready(pair.from)
+        }
+        mutable.update { it.copy(pair = pair, problem = null, diagnostic = null) }
+    }
+
+    fun clear() {
+        stop(false)
+        synchronized(gate) {
+            epoch++
+            queue.clear()
+            mutable.update { it.copy(cards = emptyList(), problem = null, diagnostic = null) }
+        }
+    }
+
+    fun manage(pack: Pack, uri: Uri?) {
+        if (!state.value.idle) return
+        mutable.update { it.copy(managing = true, problem = null, diagnostic = null) }
+        operation = viewModelScope.launch {
+            try {
+                if (pack == Pack.MT) withContext(mt) { engine.close() }
+                else withContext(speech) { recognizer.close() }
+                withContext(Dispatchers.IO) {
+                    if (uri == null) store.remove(pack)
+                    else {
+                        val input = getApplication<Application>().contentResolver.openInputStream(uri)
+                        checkNotNull(input).use {
+                            store.install(pack, it, { ensureActive() }) { file ->
+                                if (pack == Pack.MT) Vox(file, libs).use { probe -> probe.prepare() }
+                            }
+                        }
+                    }
+                }
+            } catch (_: CancellationException) { /* Staging is discarded. */ }
+            catch (_: NoSpace) { report(Problem.SPACE) }
+            catch (_: InvalidPack) { report(Problem.INVALID) }
+            catch (_: ZipException) { report(Problem.INVALID) }
+            catch (_: LinkageError) { report(Problem.INVALID) }
+            catch (_: Exception) { report(Problem.FILE) }
+            finally { mutable.update { it.copy(managing = false, packs = store.available()) } }
+        }
+    }
+    private fun report(problem: Problem) { mutable.update { it.copy(problem = problem) } }
+
+    fun diagnose(input: String) {
+        val s = state.value
+        if (!s.idle || Pack.MT !in s.packs || input.isBlank()) return
+        mutable.update { it.copy(testing = true, diagnostic = null, problem = null) }
+        operation = viewModelScope.launch {
+            try {
+                val result = withContext(mt) {
+                    engine.prepare()
+                    ensureActive()
+                    engine.translate(input.trim(), s.pair) { partial ->
+                        if (isActive) mutable.update { it.copy(diagnostic = Translation(partial)) }
+                        isActive
+                    }
+                }
+                mutable.update { it.copy(diagnostic = result) }
+            } catch (_: CancellationException) { mutable.update { it.copy(diagnostic = null) } }
+            catch (_: Exception) { if (isActive) report(Problem.MT) }
+            catch (_: LinkageError) { report(Problem.INVALID) }
+            finally { mutable.update { it.copy(testing = false) } }
+        }
+    }
+
+    fun cancelOperation() {
+        operation?.cancel()
+        if (state.value.testing) engine.cancel()
+    }
+
+    override fun onCleared() {
+        clear()
+        cancelOperation()
+        // Close in FIFO order after in-flight calls, even when viewModelScope was cancelled.
+        speech.executor.execute { recognizer.close() }
+        mt.executor.execute { engine.close() }
+        speech.close()
+        mt.close()
+    }
+}
