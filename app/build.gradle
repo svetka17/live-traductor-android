@@ -1,0 +1,72 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+android {
+    namespace 'io.github.svetka17.livetraductor'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    ndkVersion '27.2.12479018'
+    defaultConfig {
+        applicationId 'io.github.svetka17.livetraductor'
+        minSdk 28
+        targetSdk 35
+        versionCode providers.gradleProperty('releaseCode').orElse('1').get().toInteger()
+        versionName providers.gradleProperty('releaseName').orElse('0.1.0').get()
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    buildFeatures { compose true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+}
+
+dependencies {
+    implementation platform('androidx.compose:compose-bom:2025.04.01')
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-core'
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250107'
+}
+
+// CPU plugins are discovered with dlopen in applicationInfo.nativeLibraryDir.
+android {
+    sourceSets.main.jniLibs.srcDir '../native-deps/jniLibs'
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+tasks.register('checkNative') {
+    doLast {
+        if (!rootProject.file('native-deps/jniLibs/arm64-v8a/liblive.so').exists()) {
+            throw new GradleException('Run scripts/native.sh before building')
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'checkNative' }
+
+// Opt in because Robolectric downloads an Android runtime for the host JVM.
+if (providers.gradleProperty('uiTests').isPresent()) {
+    android.testOptions.unitTests.includeAndroidResources = true
+    android.sourceSets.test.java.srcDir 'src/uiTest/java'
+    dependencies {
+        testImplementation 'org.robolectric:robolectric:4.14.1'
+        testImplementation 'androidx.compose.ui:ui-test-junit4'
+    }
+    tasks.withType(Test).configureEach {
+        systemProperty 'user.home', gradle.gradleUserHomeDir.absolutePath
+        systemProperty 'robolectric.dependency.repo.url', (System.getenv('GITHUB_ACTIONS') == 'true'
+            ? 'https://maven-central.storage-download.googleapis.com/maven2'
+            : 'https://repo.maven.apache.org/maven2')
+        ['https.proxyHost','https.proxyPort','http.proxyHost','http.proxyPort'].each { key ->
+            if (System.getProperty(key)) systemProperty key, System.getProperty(key)
+        }
+        maxHeapSize = '1536m'
+    }
+}

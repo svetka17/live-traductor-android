@@ -1,0 +1,73 @@
+id	source	target	input	reference	check
+es-ru-01	es	ru	No hace falta pedir cita previa	Предварительно записываться не нужно	отрицание
+es-ru-02	es	ru	Me han cambiado la cita del martes al jueves	Мне перенесли встречу со вторника на четверг	вторник → четверг
+es-ru-03	es	ru	La entrevista empieza a las doce y cuarto	Собеседование начинается в четверть первого	12:15
+es-ru-04	es	ru	No envié los documentos, solo los revisé	Я не отправляла документы, я только проверила их	отрицание, проверка
+es-ru-05	es	ru	¿Os viene bien mañana sobre las doce y cuarto?	Вам удобно завтра примерно в четверть первого?	завтра, примерно 12:15, vosotros
+es-ru-06	es	ru	Son 17,50 euros, no 70	Это 17,50 евро, а не 70	десятичная запятая, отрицание
+es-ru-07	es	ru	¿Habéis conectado OpenText con SAP en Alicante?	Вы связали OpenText с SAP в Аликанте?	три имени
+es-ru-08	es	ru	Sí, gracias.	Да, спасибо.	короткий ответ
+es-ru-09	es	ru	Todavía no.	Пока нет.	короткое отрицание
+es-ru-10	es	ru	Si llegáis antes de las ocho, esperad en la entrada y llamadme cuando abra la oficina.	Если приедете до восьми, подождите у входа и позвоните мне, когда откроется офис.	без пауз, порядок действий
+es-ru-11	es	ru	El tren a Alicante sale el 3 de abril a las seis y media de la tarde.	Поезд в Аликанте отправляется 3 апреля в 18:30.	повторить с шумом, дата и время
+es-ru-12	es	ru	Por favor, no canceléis la segunda reserva de Ana.	Пожалуйста, не отменяйте вторую бронь Анны.	отрицание, имя, порядковое число
+es-en-01	es	en	No hace falta pedir cita previa	You don't need to make an appointment in advance	отрицание
+es-en-02	es	en	Me han cambiado la cita del martes al jueves	They moved my appointment from Tuesday to Thursday	вторник → четверг
+es-en-03	es	en	La entrevista empieza a las doce y cuarto	The interview starts at a quarter past twelve	12:15
+es-en-04	es	en	No envié los documentos, solo los revisé	I didn't send the documents, I only checked them	отрицание, проверка
+es-en-05	es	en	¿Os viene bien mañana sobre las doce y cuarto?	Does tomorrow around a quarter past twelve work for you?	завтра, примерно 12:15, vosotros
+es-en-06	es	en	Son 17,50 euros, no 70	It's 17.50 euros, not 70	десятичная запятая, отрицание
+es-en-07	es	en	¿Habéis conectado OpenText con SAP en Alicante?	Have you connected OpenText to SAP in Alicante?	три имени
+es-en-08	es	en	Sí, gracias.	Yes, thanks.	короткий ответ
+es-en-09	es	en	Todavía no.	Not yet.	короткое отрицание
+es-en-10	es	en	Si llegáis antes de las ocho, esperad en la entrada y llamadme cuando abra la oficina.	If you arrive before eight, wait at the entrance and call me when the office opens.	без пауз, порядок действий
+es-en-11	es	en	El tren a Alicante sale el 3 de abril a las seis y media de la tarde.	The train to Alicante leaves on April third at six thirty in the evening.	повторить с шумом, дата и время
+es-en-12	es	en	Por favor, no canceléis la segunda reserva de Ana.	Please don't cancel Ana's second booking.	отрицание, имя, порядковое число
+ru-es-01	ru	es	Предварительно записываться не нужно	No hace falta pedir cita previa	отрицание
+ru-es-02	ru	es	Мне перенесли встречу со вторника на четверг	Me han cambiado la cita del martes al jueves	вторник → четверг
+ru-es-03	ru	es	Собеседование начинается в четверть первого	La entrevista empieza a las doce y cuarto	12:15
+ru-es-04	ru	es	Я не отправляла документы, я только проверила их	No envié los documentos, solo los revisé	отрицание, проверка
+ru-es-05	ru	es	Вам удобно завтра примерно в четверть первого?	¿Os viene bien mañana sobre las doce y cuarto?	завтра, примерно 12:15, vosotros
+ru-es-06	ru	es	Это 17,50 евро, а не 70	Son 17,50 euros, no 70	десятичная запятая, отрицание
+ru-es-07	ru	es	Вы связали OpenText с SAP в Аликанте?	¿Habéis conectado OpenText con SAP en Alicante?	три имени
+ru-es-08	ru	es	Да, спасибо.	Sí, gracias.	короткий ответ
+ru-es-09	ru	es	Пока нет.	Todavía no.	короткое отрицание
+ru-es-10	ru	es	Если приедете до восьми, подождите у входа и позвоните мне, когда откроется офис.	Si llegáis antes de las ocho, esperad en la entrada y llamadme cuando abra la oficina.	без пауз, порядок действий
+ru-es-11	ru	es	Поезд в Аликанте отправляется 3 апреля в 18:30.	El tren a Alicante sale el 3 de abril a las seis y media de la tarde.	повторить с шумом, дата и время
+ru-es-12	ru	es	Пожалуйста, не отменяйте вторую бронь Анны.	Por favor, no canceléis la segunda reserva de Ana.	отрицание, имя, порядковое число
+ru-en-01	ru	en	Предварительно записываться не нужно	You don't need to make an appointment in advance	отрицание
+ru-en-02	ru	en	Мне перенесли встречу со вторника на четверг	They moved my appointment from Tuesday to Thursday	вторник → четверг
+ru-en-03	ru	en	Собеседование начинается в четверть первого	The interview starts at a quarter past twelve	12:15
+ru-en-04	ru	en	Я не отправляла документы, я только проверила их	I didn't send the documents, I only checked them	отрицание, проверка
+ru-en-05	ru	en	Вам удобно завтра примерно в четверть первого?	Does tomorrow around a quarter past twelve work for you?	завтра, примерно 12:15, vosotros
+ru-en-06	ru	en	Это 17,50 евро, а не 70	It's 17.50 euros, not 70	десятичная запятая, отрицание
+ru-en-07	ru	en	Вы связали OpenText с SAP в Аликанте?	Have you connected OpenText to SAP in Alicante?	три имени
+ru-en-08	ru	en	Да, спасибо.	Yes, thanks.	короткий ответ
+ru-en-09	ru	en	Пока нет.	Not yet.	короткое отрицание
+ru-en-10	ru	en	Если приедете до восьми, подождите у входа и позвоните мне, когда откроется офис.	If you arrive before eight, wait at the entrance and call me when the office opens.	без пауз, порядок действий
+ru-en-11	ru	en	Поезд в Аликанте отправляется 3 апреля в 18:30.	The train to Alicante leaves on April third at six thirty in the evening.	повторить с шумом, дата и время
+ru-en-12	ru	en	Пожалуйста, не отменяйте вторую бронь Анны.	Please don't cancel Ana's second booking.	отрицание, имя, порядковое число
+en-es-01	en	es	You don't need to make an appointment in advance	No hace falta pedir cita previa	отрицание
+en-es-02	en	es	They moved my appointment from Tuesday to Thursday	Me han cambiado la cita del martes al jueves	вторник → четверг
+en-es-03	en	es	The interview starts at a quarter past twelve	La entrevista empieza a las doce y cuarto	12:15
+en-es-04	en	es	I didn't send the documents, I only checked them	No envié los documentos, solo los revisé	отрицание, проверка
+en-es-05	en	es	Does tomorrow around a quarter past twelve work for you?	¿Os viene bien mañana sobre las doce y cuarto?	завтра, примерно 12:15, vosotros
+en-es-06	en	es	It's 17.50 euros, not 70	Son 17,50 euros, no 70	десятичная запятая, отрицание
+en-es-07	en	es	Have you connected OpenText to SAP in Alicante?	¿Habéis conectado OpenText con SAP en Alicante?	три имени
+en-es-08	en	es	Yes, thanks.	Sí, gracias.	короткий ответ
+en-es-09	en	es	Not yet.	Todavía no.	короткое отрицание
+en-es-10	en	es	If you arrive before eight, wait at the entrance and call me when the office opens.	Si llegáis antes de las ocho, esperad en la entrada y llamadme cuando abra la oficina.	без пауз, порядок действий
+en-es-11	en	es	The train to Alicante leaves on April third at six thirty in the evening.	El tren a Alicante sale el 3 de abril a las seis y media de la tarde.	повторить с шумом, дата и время
+en-es-12	en	es	Please don't cancel Ana's second booking.	Por favor, no canceléis la segunda reserva de Ana.	отрицание, имя, порядковое число
+en-ru-01	en	ru	You don't need to make an appointment in advance	Предварительно записываться не нужно	отрицание
+en-ru-02	en	ru	They moved my appointment from Tuesday to Thursday	Мне перенесли встречу со вторника на четверг	вторник → четверг
+en-ru-03	en	ru	The interview starts at a quarter past twelve	Собеседование начинается в четверть первого	12:15
+en-ru-04	en	ru	I didn't send the documents, I only checked them	Я не отправляла документы, я только проверила их	отрицание, проверка
+en-ru-05	en	ru	Does tomorrow around a quarter past twelve work for you?	Вам удобно завтра примерно в четверть первого?	завтра, примерно 12:15, vosotros
+en-ru-06	en	ru	It's 17.50 euros, not 70	Это 17,50 евро, а не 70	десятичная запятая, отрицание
+en-ru-07	en	ru	Have you connected OpenText to SAP in Alicante?	Вы связали OpenText с SAP в Аликанте?	три имени
+en-ru-08	en	ru	Yes, thanks.	Да, спасибо.	короткий ответ
+en-ru-09	en	ru	Not yet.	Пока нет.	короткое отрицание
+en-ru-10	en	ru	If you arrive before eight, wait at the entrance and call me when the office opens.	Если приедете до восьми, подождите у входа и позвоните мне, когда откроется офис.	без пауз, порядок действий
+en-ru-11	en	ru	The train to Alicante leaves on April third at six thirty in the evening.	Поезд в Аликанте отправляется 3 апреля в 18:30.	повторить с шумом, дата и время
+en-ru-12	en	ru	Please don't cancel Ana's second booking.	Пожалуйста, не отменяйте вторую бронь Анны.	отрицание, имя, порядковое число
