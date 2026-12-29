@@ -10,7 +10,7 @@ private object Bridge {
     external fun loadLid(weights: ByteArray, vad: ByteArray): Long
     external fun freeLid(model: Long)
     external fun voiced(model: Long, pcm: FloatArray, size: Int): Int
-    external fun detect(model: Long, pcm: FloatArray, size: Int, pair: String): String?
+    external fun detect(model: Long, pcm: FloatArray, size: Int, pair: String, finalAttempt: Boolean): String?
     external fun loadAsr(asr: String, vad: String): Long
     external fun chunk(model: Long): Int
     external fun freeAsr(model: Long)
@@ -104,7 +104,7 @@ class Vox(private val file: File, private val libs: String) : TranslationEngine 
 
 interface LanguageDetector : Closeable {
     fun voiced(samples: FloatArray, size: Int): Boolean
-    fun detect(samples: FloatArray, size: Int, pair: Direction): Lang?
+    fun detect(samples: FloatArray, size: Int, pair: Direction, finalAttempt: Boolean): Lang?
 }
 
 class TinyLid(store: ModelStore) : LanguageDetector {
@@ -115,9 +115,9 @@ class TinyLid(store: ModelStore) : LanguageDetector {
         check(n >= 0)
         return n > 0
     }
-    override fun detect(samples: FloatArray, size: Int, pair: Direction): Lang? {
+    override fun detect(samples: FloatArray, size: Int, pair: Direction, finalAttempt: Boolean): Lang? {
         val codes = "${pair.from.code},${pair.to.code}"
-        val code = checkNotNull(Bridge.detect(handle, samples, size, codes))
+        val code = checkNotNull(Bridge.detect(handle, samples, size, codes, finalAttempt))
         return listOf(pair.from, pair.to).find { it.code == code }
     }
     override fun close() = Bridge.freeLid(handle)

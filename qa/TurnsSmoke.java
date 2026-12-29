@@ -30,7 +30,11 @@ public final class TurnsSmoke {
             }
             turns.finish();
             System.out.printf("%s segments=%d%n", directions, results.size());
-            if (!results.containsValue(pair.getFrom()) || !results.containsValue(pair.getTo()))
+            if (args.length > 3) {
+                var expected = Lang.valueOf(args[3]);
+                if (results.isEmpty() || results.values().iterator().next() != expected)
+                    throw new AssertionError("incorrect first language");
+            } else if (!results.containsValue(pair.getFrom()) || !results.containsValue(pair.getTo()))
                 throw new AssertionError("missing direction");
         }
     }

@@ -48,7 +48,7 @@ internal class Turns(
 
     private fun identify(allowMore: Boolean = false) {
         // A leading quiet interval can leave too little speech at 2.4 s.
-        val result = lid!!.detect(prefix, used, pair)
+        val result = lid!!.detect(prefix, used, pair, finalAttempt = !allowMore)
         if (result == null && allowMore) {
             retry = true
             return

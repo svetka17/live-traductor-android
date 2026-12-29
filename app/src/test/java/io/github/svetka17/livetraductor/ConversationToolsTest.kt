@@ -43,7 +43,7 @@ class ConversationToolsTest {
         val langs = mutableListOf<Lang>()
         val lid = object : LanguageDetector {
             override fun voiced(samples: FloatArray, size: Int) = samples[size-1] != 0f
-            override fun detect(samples: FloatArray, size: Int, pair: Direction) =
+            override fun detect(samples: FloatArray, size: Int, pair: Direction, finalAttempt: Boolean) =
                 if (samples[0] > 0) Lang.ES else Lang.RU
             override fun close() {}
         }
@@ -65,5 +65,34 @@ class ConversationToolsTest {
         assertEquals(listOf(Lang.ES, Lang.RU), langs)
         assertEquals(langs, phrases.map { it.pair.from })
         assertEquals(2, phrases.map { it.key }.distinct().size)
+    }
+
+    @Test fun weakRussianFirstDespiteSpanishSelection() {
+        for (blocks in listOf(6, 13, 19)) {
+            val attempts = mutableListOf<Boolean>()
+            val lid = object : LanguageDetector {
+                override fun voiced(samples: FloatArray, size: Int) = true
+                override fun detect(samples: FloatArray, size: Int, pair: Direction, finalAttempt: Boolean): Lang? {
+                    attempts += finalAttempt
+                    return if (finalAttempt) Lang.RU else null
+                }
+                override fun close() {}
+            }
+            var frames = 0
+            val asr = object : SpeechRecognizer {
+                override fun start(lang: Lang): Int { assertEquals(Lang.RU, lang); return 5120 }
+                override fun push(pcm: FloatArray, count: Int): String { frames += count; return "[]" }
+                override fun finish() = """[{"type":"commit","words":[{"text":"Привет","start":0,"end":0.3}]}]"""
+                override fun close() {}
+            }
+            val results = mutableListOf<Phrase>()
+            val turns = Turns(9, Direction(Lang.ES, Lang.RU), asr, lid, {}) { p, _ -> results += p }
+            val n = turns.start()
+            repeat(blocks) { turns.push(FloatArray(n), n, 0) }
+            turns.finish()
+            assertEquals(if (blocks < 12) listOf(true) else listOf(false, true), attempts)
+            assertEquals(blocks*n, frames)
+            assertEquals(Direction(Lang.RU, Lang.ES), results.single().pair)
+        }
     }
 }

@@ -158,7 +158,7 @@ API(jint, voiced)(ENV, jlong model, jfloatArray pcm, jint n) {
     (*e)->ReleaseFloatArrayElements(e, pcm, input, JNI_ABORT);
     return count;
 }
-API(jstring, detect)(ENV, jlong model, jfloatArray pcm, jint n, jstring pair) {
+API(jstring, detect)(ENV, jlong model, jfloatArray pcm, jint n, jstring pair, jboolean finalAttempt) {
     if (!model || n <= 0 || n > (*e)->GetArrayLength(e, pcm)) return NULL;
     const char *codes = (*e)->GetStringUTFChars(e, pair, NULL);
     if (!codes) return NULL;
@@ -169,5 +169,7 @@ API(jstring, detect)(ENV, jlong model, jfloatArray pcm, jint n, jstring pair) {
     if (input) (*e)->ReleaseFloatArrayElements(e, pcm, input, JNI_ABORT);
     (*e)->ReleaseStringUTFChars(e, pair, codes);
     if (status < 0) return NULL;
-    return (*e)->NewStringUTF(e, status && confidence >= 0.16f ? lang : "");
+    // TinyLID also assigns probability to "other". A low score can still
+    // be the best of the two languages. Wait for more speech only if possible.
+    return (*e)->NewStringUTF(e, status && (finalAttempt || confidence >= 0.16f) ? lang : "");
 }

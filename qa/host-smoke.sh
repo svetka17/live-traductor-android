@@ -49,4 +49,8 @@ if [[ -f "$models/tinylid.bin" ]]; then
                 | ffmpeg -loglevel error -i - -af apad=pad_dur=2 -ar 16000 -ac 1 -f f32le -
         done | java -Xcheck:jni -Djava.library.path=. io.github.svetka17.livetraductor.TurnsSmoke "$models" "$a" "$b"
     done
+    # Short Russian reply after silence, Spanish selected as the initial source.
+    curl -fsSL "https://huggingface.co/rhasspy/piper-voices/resolve/main/${voices[RU]}/samples/speaker_0.mp3" \
+        | ffmpeg -loglevel error -i - -af 'atrim=duration=1.6,adelay=600:all=1,apad=pad_dur=1.5' -ar 16000 -ac 1 -f f32le - \
+        | java -Xcheck:jni -Djava.library.path=. io.github.svetka17.livetraductor.TurnsSmoke "$models" ES RU RU
 fi
