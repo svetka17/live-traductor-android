@@ -40,6 +40,7 @@ dependencies {
 // CPU plugins are discovered with dlopen in applicationInfo.nativeLibraryDir.
 android {
     sourceSets.main.jniLibs.srcDir '../native-deps/jniLibs'
+    sourceSets.main.assets.srcDir '../notices'
     packaging { jniLibs { useLegacyPackaging = true } }
 }
 tasks.register('checkNative') {
