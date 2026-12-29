@@ -36,3 +36,17 @@ for spec in es/es_ES/davefx/medium ru/ru_RU/irina/medium en/en_GB/alba/medium; d
     curl -fsSL "https://huggingface.co/rhasspy/piper-voices/resolve/main/$spec/samples/speaker_0.mp3" \
         | ffmpeg -loglevel error -i - -af apad=pad_dur=3 -ar 16000 -ac 1 -f f32le - | run_smoke "$pack" "$lang"
 done
+
+# Optional bilingual test. No recordings or transcripts are written to the project.
+if [[ -f "$models/tinylid.bin" ]]; then
+    javac -d . "$root/qa/TurnsSmoke.java"
+    declare -A voices=([ES]=es/es_ES/davefx/medium [RU]=ru/ru_RU/irina/medium [EN]=en/en_GB/alba/medium)
+    for pair in ES,RU RU,EN EN,ES; do
+        a=${pair%,*}
+        b=${pair#*,}
+        for lang in "$a" "$b"; do
+            curl -fsSL "https://huggingface.co/rhasspy/piper-voices/resolve/main/${voices[$lang]}/samples/speaker_0.mp3" \
+                | ffmpeg -loglevel error -i - -af apad=pad_dur=2 -ar 16000 -ac 1 -f f32le -
+        done | java -Xcheck:jni -Djava.library.path=. io.github.svetka17.livetraductor.TurnsSmoke "$models" "$a" "$b"
+    done
+fi

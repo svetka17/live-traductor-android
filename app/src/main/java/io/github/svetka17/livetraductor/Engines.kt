@@ -7,6 +7,10 @@ internal fun interface Progress { fun send(bytes: ByteArray): Boolean }
 
 private object Bridge {
     init { System.loadLibrary("live") }
+    external fun loadLid(weights: ByteArray, vad: ByteArray): Long
+    external fun freeLid(model: Long)
+    external fun voiced(model: Long, pcm: FloatArray, size: Int): Int
+    external fun detect(model: Long, pcm: FloatArray, size: Int, pair: String): String?
     external fun loadAsr(asr: String, vad: String): Long
     external fun chunk(model: Long): Int
     external fun freeAsr(model: Long)
@@ -96,4 +100,25 @@ class Vox(private val file: File, private val libs: String) : TranslationEngine 
         if (info[0] == 5.0) throw OverLimit()
         return Translation(checkNotNull(bytes).decodeToString(), info[1] != 0.0, info[2], info[3])
     }
+}
+
+interface LanguageDetector : Closeable {
+    fun voiced(samples: FloatArray, size: Int): Boolean
+    fun detect(samples: FloatArray, size: Int, pair: Direction): Lang?
+}
+
+class TinyLid(store: ModelStore) : LanguageDetector {
+    private val handle = Bridge.loadLid(store.file(Pack.LID).readBytes(), store.file(Pack.VAD).readBytes())
+    init { check(handle != 0L) }
+    override fun voiced(samples: FloatArray, size: Int): Boolean {
+        val n = Bridge.voiced(handle, samples, size)
+        check(n >= 0)
+        return n > 0
+    }
+    override fun detect(samples: FloatArray, size: Int, pair: Direction): Lang? {
+        val codes = "${pair.from.code},${pair.to.code}"
+        val code = checkNotNull(Bridge.detect(handle, samples, size, codes))
+        return listOf(pair.from, pair.to).find { it.code == code }
+    }
+    override fun close() = Bridge.freeLid(handle)
 }

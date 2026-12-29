@@ -5,10 +5,8 @@ import android.content.ClipboardManager
 import android.os.Build
 import android.os.PersistableBundle
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 
 @Composable internal fun CopyButton(text: String, description: Int) {
@@ -33,24 +30,15 @@ import androidx.compose.ui.text.input.TextFieldValue
     }) { Icon(painterResource(R.drawable.ic_copy), label) }
 }
 
-@Composable internal fun CorrectionEditor(card: CardData, close: () -> Unit, active: Boolean, pause: () -> Unit, submit: (Phrase, String) -> Unit) {
-    val initial = (card.correction ?: card.phrase).text
-    var field by remember(card.phrase) { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
-    val pair = card.phrase.pair
-    BackHandler(onBack = close)
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.widthIn(max = 760.dp).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (active) TextButton(pause) { Text(stringResource(R.string.pause_edit)) }
-            Text(stringResource(R.string.edit_phrase), style = MaterialTheme.typography.headlineSmall)
-            OutlinedTextField(field, { field = it }, Modifier.fillMaxWidth(),
-                label = { Text("${pair.from.name} → ${pair.to.name}") }, minLines = 2, maxLines = 6)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(close) { Text(stringResource(R.string.cancel)) }
-                Button(onClick = { submit(card.phrase, field.text); close() }, enabled = field.text.isNotBlank()) {
-                    Text(stringResource(R.string.retranslate))
-                }
-            }
+@Composable internal fun CorrectionEditor(phrase: Phrase, field: TextFieldValue, update: (TextFieldValue) -> Unit,
+                                         close: () -> Unit, size: Int, submit: () -> Unit) {
+    OutlinedTextField(field, update, Modifier.fillMaxWidth().padding(end = 6.dp),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = size.sp, lineHeight = (size+6).sp),
+        label = { Text(phrase.pair.from.flag + " " + stringResource(R.string.edit_phrase)) }, maxLines = 5)
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp, end = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(close) { Text(stringResource(R.string.cancel)) }
+        Button(onClick = submit, enabled = field.text.isNotBlank(), contentPadding = PaddingValues(10.dp)) {
+            Text(stringResource(R.string.retranslate))
         }
     }
 }

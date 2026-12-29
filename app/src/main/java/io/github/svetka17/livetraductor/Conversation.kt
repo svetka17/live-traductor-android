@@ -16,14 +16,17 @@ data class CardData(val phrase: Phrase, val time: Long, val translation: String 
                     val correction: Phrase? = null, val retry: Boolean = false)
 
 data class Screen(
+    val automatic: Boolean = false, val detected: Direction? = null,
+    val buffering: Boolean = false, val hasAudio: Boolean = false, val playing: Boolean = false,
     val pair: Direction = Direction(), val packs: Set<Pack> = emptySet(),
     val cards: List<CardData> = emptyList(), val problem: Problem? = null,
     val active: Boolean = false, val listening: Boolean = false, val draining: Boolean = false,
     val translating: Boolean = false, val paused: Boolean = false,
     val managing: Boolean = false, val testing: Boolean = false, val diagnostic: Translation? = null
 ) {
-    val ready get() = packs.ready(pair.from)
-    val idle get() = !active && !draining && !translating && !managing && !testing
+    val autoReady: Boolean get() = Pack.LID in packs && packs.ready(pair.from) && packs.ready(pair.to)
+    val ready: Boolean get() = if (automatic) autoReady else packs.ready(pair.from)
+    val idle get() = !playing && !active && !draining && !translating && !managing && !testing
     fun correct(original: Phrase, input: String): Screen {
         val text = input.trim()
         if (!original.final || text.isEmpty() || Pack.MT !in packs || managing || testing) return this
@@ -78,10 +81,51 @@ class Conversation(app: Application) : AndroidViewModel(app) {
     private var resumeAfterSwitch = false
     private var foreground = false
 
+    private var recent: RecentAudio? = null
+    private var playback: Job? = null
+
+    fun automatic(enabled: Boolean) {
+        mutable.update { if (!it.idle) it else it.copy(automatic = enabled && it.autoReady, detected = null) }
+    }
+
+    fun buffer(enabled: Boolean) {
+        stopReplay()
+        synchronized(gate) {
+            recent?.erase()
+            recent = if (enabled) RecentAudio() else null
+            mutable.update { it.copy(buffering = enabled, hasAudio = false) }
+        }
+    }
+
+    private fun stopReplay() { playback?.cancel() }
+
+    fun replay() {
+        val s = state.value
+        if (s.playing) { stopReplay(); return }
+        if (!foreground || !s.hasAudio || s.managing || s.testing) return
+        if (s.active) stop(true)
+        mutable.update { it.copy(playing = true) }
+        playback = viewModelScope.launch {
+            var samples: ShortArray? = null
+            try {
+                state.first { !it.draining }
+                val clip = recent?.snapshot() ?: return@launch
+                samples = clip
+                if (clip.isNotEmpty()) playClip(clip)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { report(Problem.PLAYBACK) }
+            finally {
+                samples?.fill(0)
+                mutable.update { it.copy(playing = false) }
+            }
+        }
+    }
+
     fun foreground(value: Boolean) {
         foreground = value
         if (!value) {
             stop(true)
+            buffer(false)
             if (state.value.testing) cancelOperation()
         }
     }
@@ -90,12 +134,26 @@ class Conversation(app: Application) : AndroidViewModel(app) {
 
     fun start() {
         val s = state.value
-        if (!foreground || current != null || !s.ready || s.managing || s.testing) return
-        val session = Session(recognizer, mic)
-        current = session
+        if (!foreground || current != null || !s.ready || s.playing || s.managing || s.testing) return
         val id = ++serial
         val token = epoch
-        mutable.update { it.copy(active = true, paused = false, problem = null, draining = false) }
+        val session = Session(recognizer, mic,
+            detector = if (s.automatic) ({ TinyLid(store) }) else null,
+            direction = { pair ->
+                synchronized(gate) {
+                    if (token == epoch && s.automatic) mutable.update { it.copy(detected = pair) }
+                }
+            },
+            buffer = { samples, n ->
+                synchronized(gate) {
+                    if (token == epoch) recent?.let { ring ->
+                        ring.append(samples, n)
+                        if (!state.value.hasAudio) mutable.update { it.copy(hasAudio = true) }
+                    }
+                }
+            })
+        current = session
+        mutable.update { it.copy(active = true, detected = null, paused = false, problem = null, draining = false) }
         viewModelScope.launch {
             val failure = try {
                 if (!engine.prepared) withContext(mt) { engine.prepare() }
@@ -143,12 +201,12 @@ class Conversation(app: Application) : AndroidViewModel(app) {
 
     fun change(pair: Direction) {
         val s = state.value
-        if (s.pair == pair || s.testing || s.managing || s.draining) return
+        if (s.pair == pair || s.playing || s.testing || s.managing || s.draining) return
         if (s.active) {
             stop(false)
-            resumeAfterSwitch = s.packs.ready(pair.from)
+            resumeAfterSwitch = s.copy(pair = pair).ready
         }
-        mutable.update { it.copy(pair = pair, problem = null, diagnostic = null) }
+        mutable.update { it.copy(pair = pair, detected = null, problem = null, diagnostic = null) }
     }
 
     fun retranslate(original: Phrase, input: String) {
@@ -167,10 +225,12 @@ class Conversation(app: Application) : AndroidViewModel(app) {
 
     fun clear() {
         stop(false)
+        stopReplay()
         synchronized(gate) {
             epoch++
+            recent?.erase()
             queue.clear()
-            mutable.update { it.copy(cards = emptyList(), problem = null, diagnostic = null) }
+            mutable.update { it.copy(cards = emptyList(), detected = null, hasAudio = false, problem = null, diagnostic = null) }
         }
     }
 
