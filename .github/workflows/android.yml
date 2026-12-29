@@ -35,40 +35,62 @@ jobs:
         run: |
           ./gradlew --no-daemon -PuiTests -PreleaseCode="$((GITHUB_RUN_NUMBER + 1))" \
             -PreleaseName="0.1.$GITHUB_RUN_NUMBER" testDebugUnitTest lintDebug assembleDebug assembleRelease
+      - name: Stage public release inputs
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          mkdir stage
+          cp app/build/outputs/apk/release/app-release-unsigned.apk stage/
+          ./scripts/source-bundle.sh stage/source.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: unsigned
+          path: stage/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
         with:
           name: debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        with:
-          name: unsigned
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-          retention-days: 1
 
-  release:
+  sign:
     needs: build
-    if: github.repository == 'svetka17/live-traductor-android' && github.event.repository.private && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      github.repository == 'svetka17/live-traductor-android' &&
+      github.repository_id == '1515723532' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
-    concurrency: livetraductor-release
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: unsigned
-      - name: Check release target
+      - name: Verify repository, revision and unsigned payload
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '[.id,.visibility]|join(" ")')" = '1515723532 public'
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/aapt" dump badging app-release-unsigned.apk > manifest.txt
+          grep -F "package: name='io.github.svetka17.livetraductor' versionCode='$((GITHUB_RUN_NUMBER+1))' versionName='0.1.$GITHUB_RUN_NUMBER'" manifest.txt
+          grep -Fx "native-code: 'arm64-v8a'" manifest.txt
+          if grep -Fq android.permission.INTERNET manifest.txt; then exit 1; fi
+          unzip -Z1 app-release-unsigned.apk > entries.txt
+          grep -Fx assets/LiveTraductor.txt entries.txt
+          grep -Fx assets/TinyASR.txt entries.txt
+          if grep -Ei '\.(gguf|tzf|onnx|gz|p12|pfx|keystore|jks|pem|key|pcm|wav|mp3|m4a)$' entries.txt; then exit 1; fi
+          test "$(tar -xOzf source.tar.gz LiveTraductor/REVISION)" = "$GITHUB_SHA"
+          "$tools/zipalign" -P 16 4 app-release-unsigned.apk aligned.bin
       - name: Sign on isolated runner
         env:
           KEY_B64: ${{ secrets.LT_KEYSTORE_B64 }}
@@ -80,23 +102,51 @@ jobs:
           key="$(mktemp)"
           trap 'rm -f "$key"' EXIT
           printf '%s' "$KEY_B64" | base64 --decode > "$key"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-type PKCS12 \
+            --ks-key-alias livetraductor --ks-pass env:KEY_PASS --key-pass env:KEY_PASS \
+            --out signed.apk aligned.bin
+      - name: Require the original v0.1.4 signing certificate
+        run: |
+          set -euo pipefail
           tools="$ANDROID_HOME/build-tools/35.0.0"
-          apk="LiveTraductor-0.1.$GITHUB_RUN_NUMBER-arm64-v8a.apk"
-          "$tools/zipalign" -P 16 4 app-release-unsigned.apk aligned.bin
-          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias livetraductor \
-            --ks-pass env:KEY_PASS --key-pass env:KEY_PASS --out "$apk" aligned.bin
-          "$tools/apksigner" verify --verbose --print-certs "$apk"
-          "$tools/zipalign" -c -P 16 4 "$apk"
-          "$tools/aapt" dump badging "$apk" > manifest.txt
-          grep -F "package: name='io.github.svetka17.livetraductor' versionCode='$((GITHUB_RUN_NUMBER+1))' versionName='0.1.$GITHUB_RUN_NUMBER'" manifest.txt
-          sha256sum "$apk" > SHA256SUMS
-      - name: Publish private GitHub release
+          "$tools/zipalign" -c -P 16 4 signed.apk
+          "$tools/apksigner" verify --verbose --print-certs signed.apk | tee signer.txt
+          grep -Fx 'Number of signers: 1' signer.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: a09a5dce2a09a4416c33a13d7ca495e8d797918440fcf97edebbcfe3a118122b' signer.txt
+          mkdir verified
+          mv signed.apk "verified/LiveTraductor-0.1.$GITHUB_RUN_NUMBER-arm64-v8a.apk"
+          mv source.tar.gz "verified/LiveTraductor-0.1.$GITHUB_RUN_NUMBER-source.tar.gz"
+          cd verified
+          sha256sum *.apk *.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verified
+          path: verified/
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: livetraductor-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: verified
+      - name: Publish only the latest main revision
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '[.id,.visibility]|join(" ")')" = '1515723532 public'
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          gh release create "v0.1.$GITHUB_RUN_NUMBER" LiveTraductor-*.apk SHA256SUMS \
+          sha256sum -c SHA256SUMS
+          version="0.1.$GITHUB_RUN_NUMBER"
+          gh release create "v$version" "LiveTraductor-$version-arm64-v8a.apk" \
+            "LiveTraductor-$version-source.tar.gz" SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes \
-            --title "LiveTraductor 0.1.$GITHUB_RUN_NUMBER" --latest
+            --notes "Android 9+ · arm64-v8a · GPLv3. [Импорт моделей](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md) · [Исходники и лицензии](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/THIRD_PARTY.md). Веса скачиваются отдельно." \
+            --title "LiveTraductor $version" --latest

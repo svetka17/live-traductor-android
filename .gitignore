@@ -29,3 +29,6 @@ models/
 
 *.p12
 *.pfx
+
+.livetraductor-signing/
+LT_KEYSTORE_*
