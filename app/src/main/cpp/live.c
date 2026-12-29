@@ -131,3 +131,43 @@ API(jbyteArray, translate)(ENV, jlong handle, jbyteArray input, jstring from, js
 }
 API(void, cancel)(ENV, jlong handle) { voxnexus_mt_cancel(MT(handle)); }
 API(void, freeMt)(ENV, jlong handle) { voxnexus_mt_free(MT(handle)); }
+#include "tinylid.h"
+#define LID(p) ((TinylidModel *)(intptr_t)(p))
+
+API(jlong, loadLid)(ENV, jbyteArray weights, jbyteArray vad) {
+    jbyte *data = (*e)->GetByteArrayElements(e, weights, NULL);
+    if (!data) return 0;
+    TinylidModel *model = tinylid_load((uint8_t *)data, (*e)->GetArrayLength(e, weights));
+    (*e)->ReleaseByteArrayElements(e, weights, data, JNI_ABORT);
+    if (!model) return 0;
+    data = (*e)->GetByteArrayElements(e, vad, NULL);
+    int ok = data && tinylid_set_vad(model, (uint8_t *)data, (*e)->GetArrayLength(e, vad)) == 0;
+    if (data) (*e)->ReleaseByteArrayElements(e, vad, data, JNI_ABORT);
+    if (!ok) { tinylid_free(model); return 0; }
+    tinylid_set_threads(model, 2);
+    return (jlong)(intptr_t)model;
+}
+API(void, freeLid)(ENV, jlong model) { tinylid_free(LID(model)); }
+
+API(jint, voiced)(ENV, jlong model, jfloatArray pcm, jint n) {
+    if (!model || n <= 0 || n > 16000 || n > (*e)->GetArrayLength(e, pcm)) return -1;
+    float speech[16000];
+    jfloat *input = (*e)->GetFloatArrayElements(e, pcm, NULL);
+    if (!input) return -1;
+    int count = (int)tinylid_speech(LID(model), input, n, speech);
+    (*e)->ReleaseFloatArrayElements(e, pcm, input, JNI_ABORT);
+    return count;
+}
+API(jstring, detect)(ENV, jlong model, jfloatArray pcm, jint n, jstring pair) {
+    if (!model || n <= 0 || n > (*e)->GetArrayLength(e, pcm)) return NULL;
+    const char *codes = (*e)->GetStringUTFChars(e, pair, NULL);
+    if (!codes) return NULL;
+    jfloat *input = (*e)->GetFloatArrayElements(e, pcm, NULL);
+    char lang[32] = {0};
+    float confidence = 0;
+    int status = input ? tinylid_detect(LID(model), input, n, codes, lang, sizeof lang, &confidence) : -1;
+    if (input) (*e)->ReleaseFloatArrayElements(e, pcm, input, JNI_ABORT);
+    (*e)->ReleaseStringUTFChars(e, pair, codes);
+    if (status < 0) return NULL;
+    return (*e)->NewStringUTF(e, status && confidence >= 0.16f ? lang : "");
+}

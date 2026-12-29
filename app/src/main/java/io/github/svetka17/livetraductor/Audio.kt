@@ -90,19 +90,24 @@ class Microphone : AudioSource {
     }
 }
 
-enum class Problem { MIC, PERMISSION, GAP, ASR, MT, OVERLOAD, FILE, SPACE, INVALID }
+enum class Problem { PLAYBACK, MIC, PERMISSION, GAP, ASR, MT, OVERLOAD, FILE, SPACE, INVALID }
 private class Overflow : RuntimeException()
 private class Block(size: Int) { val samples = FloatArray(size); var count = 0 }
 
 /** Run exclusively on the ASR executor. Stop drains the FIFO, including a short last block. */
-class Session(private val asr: SpeechRecognizer, private val audio: AudioSource) {
+class Session(private val asr: SpeechRecognizer, private val audio: AudioSource,
+              private val detector: (() -> LanguageDetector)? = null,
+              private val direction: (Direction) -> Unit = {},
+              private val buffer: ((FloatArray, Int) -> Unit)? = null) {
     val stop = AtomicBoolean()
     fun run(id: Long, pair: Direction, ready: () -> Unit, emit: (Phrase, Int) -> Unit): Problem? {
-        val segments = Segments(id, pair)
-        val size = try { asr.start(pair.from) } catch (_: Exception) { return Problem.ASR }
+        val lid = try { detector?.invoke() } catch (_: Exception) { return Problem.ASR }
+        val turns = Turns(id, pair, asr, lid, direction, emit)
+        val size = try { turns.start() } catch (_: Exception) { lid?.close(); return Problem.ASR }
         val error = AtomicReference<Problem?>()
-        val free = ArrayBlockingQueue<Block>(9).apply { repeat(9) { add(Block(size)) } }
-        val fifo = ArrayBlockingQueue<Block>(10)
+        val capacity = if (lid == null) 9 else 24
+        val free = ArrayBlockingQueue<Block>(capacity).apply { repeat(capacity) { add(Block(size)) } }
+        val fifo = ArrayBlockingQueue<Block>(capacity + 1)
         val end = Block(0)
         val recorder = thread(name = "capture") {
             var block = free.remove()
@@ -129,18 +134,19 @@ class Session(private val asr: SpeechRecognizer, private val audio: AudioSource)
             while (true) {
                 val block = fifo.take()
                 if (block === end) break
-                val events = asr.push(block.samples, block.count)
+                buffer?.invoke(block.samples, block.count)
+                turns.push(block.samples, block.count, fifo.size)
                 block.count = 0
                 free.add(block)
-                for (phrase in segments.accept(events)) emit(phrase, fifo.size)
             }
         } catch (_: Exception) { error.set(Problem.ASR) }
         finally {
             stop.set(true)
             recorder.join()
             try {
-                for (phrase in segments.accept(asr.finish(), true)) emit(phrase, 0)
+                turns.finish()
             } catch (_: Exception) { error.set(Problem.ASR) }
+            finally { lid?.close() }
         }
         return error.get()
     }

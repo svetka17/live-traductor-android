@@ -13,6 +13,7 @@ data class Direction(val from: Lang = Lang.ES, val to: Lang = Lang.RU) {
 }
 
 enum class Pack(val filename: String, val size: Long, val sha: String) {
+    LID("tinylid.bin.gz", 4443098, "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc"),
     VAD("silero_vad.onnx.gz", 2204103, "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"),
     ES("en-es-it-pt.tzf.gz", 36923569, "93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3"),
     RU("en-ru-uk.tzf.gz", 38257705, "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69"),
