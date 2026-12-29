@@ -59,4 +59,12 @@
     <string name="space_error">Недостаточно места для безопасной замены файла.</string>
     <string name="invalid_error">Файл повреждён или несовместим. Проверьте версию модели.</string>
     <string name="app_settings">Открыть настройки</string>
+    <string name="copy_source">Скопировать оригинал</string>
+    <string name="copy_target">Скопировать перевод</string>
+    <string name="copied">Скопировано</string>
+    <string name="edit_phrase">Исправить фразу</string>
+    <string name="retranslate">Перевести заново</string>
+    <string name="retranslating">Перевожу исправленную фразу…</string>
+    <string name="retry_edit">Не удалось перевести. Нажмите карандаш, чтобы повторить.</string>
+    <string name="pause_edit">Микрофон включён · Пауза</string>
 </resources>

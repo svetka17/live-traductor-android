@@ -201,4 +201,47 @@ class PipelineTest {
         pending.removeFirst().run()
         assertTrue(replies.last().done)
     }
+
+    @Test fun correctionPreservesDirectionAndReplacesOnlyItsOwnCard() {
+        val phrase = draft.copy(final = true)
+        val card = CardData(phrase, 10, "один два три", done = true)
+        val other = CardData(draft.copy(key = Key(2, 0)), 20)
+        val s = Screen(pair = pair.swap(), packs = setOf(Pack.MT), cards = listOf(card, other))
+        assertSame(s, s.correct(other.phrase, "otro"))
+        assertSame(s, s.correct(phrase, "  "))
+        val waiting = s.correct(phrase, "  uno dos cuatro ")
+        val request = waiting.cards.first().correction!!
+        assertEquals(phrase.copy(text = "uno dos cuatro", revision = 2), request)
+        assertSame(waiting, waiting.correct(phrase, "otra"))
+        assertSame(waiting, waiting.receive(Reply(phrase, "late", true)))
+        assertSame(waiting, waiting.receive(Reply(request, "partial")))
+        queue.correct(request)
+        pending.removeFirst().run()
+        val result = replies.fold(waiting, Screen::receive)
+        assertEquals(listOf(CardData(request, 10, "UNO DOS CUATRO", true), other), result.cards)
+        assertSame(result, result.correct(phrase, "late"))
+    }
+
+    @Test fun correctionFailureKeepsBothOriginalAndEditableRetry() {
+        val p = draft.copy(final = true)
+        val original = CardData(p, 42, "старый перевод", done = true)
+        val s = Screen(packs = setOf(Pack.MT), cards = listOf(original)).correct(p, "nuevo")
+        val request = s.cards.single().correction!!
+        val failure = s.receive(Reply(request, "", failed = true))
+        assertEquals(original.copy(correction = request, retry = true), failure.cards.single())
+        val retry = failure.correct(p, "nuevo")
+        assertSame(retry, retry.receive(Reply(request, "late", true)))
+        val next = retry.cards.single().correction!!
+        assertEquals("новый", retry.receive(Reply(next, "новый", true)).cards.single().translation)
+        val cleared = retry.copy(cards = emptyList())
+        assertSame(cleared, cleared.receive(Reply(next, "late", true)))
+    }
+
+    @Test fun correctionDoesNotDiscardLiveDraft() {
+        queue.offer(draft)
+        val edit = draft.copy(key = Key(0, 0), final = true, text = "ayer")
+        queue.correct(edit)
+        pending.removeFirst().run()
+        assertEquals(listOf(edit, draft), replies.filter { it.done }.map { it.phrase })
+    }
 }

@@ -98,6 +98,7 @@ private val type @Composable get() = MaterialTheme.typography
 private val rounded = RoundedCornerShape(20.dp)
 
 @Composable internal fun Home(s: Screen, vm: Conversation, settings: () -> Unit, start: () -> Unit) {
+    var editing by remember { mutableStateOf<CardData?>(null) }
     var confirm by rememberSaveable { mutableStateOf(false) }
     val compact = LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 510.dp.roundToPx() }
     Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 16.dp)) {
@@ -114,7 +115,7 @@ private val rounded = RoundedCornerShape(20.dp)
         }
         Status(s)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (s.cards.isEmpty()) Empty(s, settings, compact) else Feed(s.cards)
+            if (s.cards.isEmpty()) Empty(s, settings, compact) else Feed(s.cards, Pack.MT in s.packs) { editing = it }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -136,6 +137,7 @@ private val rounded = RoundedCornerShape(20.dp)
             }
         }
     }
+    editing?.let { CorrectionEditor(it, { editing = null }, s.active, { vm.stop(true) }, vm::retranslate) }
     if (confirm) Confirm(R.string.clear_title, stringResource(R.string.clear_note), R.string.clear,
         { confirm = false }) { vm.clear() }
 }
@@ -256,7 +258,7 @@ private val rounded = RoundedCornerShape(20.dp)
     }
 }
 
-@Composable private fun Feed(cards: List<CardData>) {
+@Composable internal fun Feed(cards: List<CardData>, canTranslate: Boolean, edit: (CardData) -> Unit) {
     val list = rememberLazyListState()
     val dragging by list.interactionSource.collectIsDraggedAsState()
     var follow by rememberSaveable { mutableStateOf(true) }
@@ -284,13 +286,25 @@ private val rounded = RoundedCornerShape(20.dp)
                             if (!card.done && !card.failed) Text(stringResource(R.string.draft),
                                 Modifier.background(palette.primaryContainer, CircleShape).padding(10.dp,4.dp),
                                 color = palette.onPrimaryContainer, style = type.labelMedium)
+                            if (canTranslate && p.final && (card.done || card.failed) &&
+                                (card.correction == null || card.retry)) {
+                                IconButton({ edit(card) }) {
+                                    Icon(Icons.Default.Edit, stringResource(R.string.edit_phrase))
+                                }
+                            }
+                            CopyButton(p.text, R.string.copy_source)
                         }
                         Text(p.text, Modifier.padding(top = 5.dp), style = type.bodyLarge, fontSize = 18.sp)
                         HorizontalDivider(Modifier.padding(vertical = 12.dp), color = palette.outlineVariant)
-                        Text(p.pair.to.name, color = palette.primary, style = type.labelLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(p.pair.to.name, Modifier.weight(1f), color = palette.primary, style = type.labelLarge)
+                            if (!card.failed) CopyButton(card.translation, R.string.copy_target)
+                        }
                         if (card.failed) Text(stringResource(R.string.failed), color = palette.error)
                         else Text(card.translation.ifBlank { "…" }, Modifier.padding(top = 4.dp),
                             style = type.headlineSmall, fontWeight = FontWeight.Medium, color = palette.primary)
+                        if (card.retry) Text(stringResource(R.string.retry_edit), color = palette.error)
+                        else if (card.correction != null) Text(stringResource(R.string.retranslating), color = palette.primary)
                         if (card.truncated) Text(stringResource(R.string.truncated), color = palette.error)
                     }
                 }
@@ -369,7 +383,10 @@ private val rounded = RoundedCornerShape(20.dp)
                     Text(stringResource(R.string.run_test))
                 }
                 s.diagnostic?.let {
-                    Text(it.text, style = type.headlineSmall, color = palette.primary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(it.text, Modifier.weight(1f), style = type.headlineSmall, color = palette.primary)
+                        CopyButton(it.text, R.string.copy_target)
+                    }
                     if (it.truncated) Text(stringResource(R.string.truncated), color = palette.error)
                     if (!s.testing) Text(stringResource(R.string.timings, it.firstMs.toLong(), it.totalMs.toLong()))
                 }

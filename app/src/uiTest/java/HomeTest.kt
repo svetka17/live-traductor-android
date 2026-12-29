@@ -3,6 +3,8 @@ package io.github.svetka17.livetraductor
 import androidx.activity.compose.setContent
 import androidx.lifecycle.ViewModelProvider
 import androidx.compose.runtime.mutableStateOf
+import android.content.ClipboardManager
+import androidx.compose.ui.text.TextRange
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.ui.test.*
@@ -81,5 +83,40 @@ class HomeTest {
         app.onNodeWithText("Очистить разговор?").assertIsDisplayed()
         app.onNodeWithText("Отмена").performClick()
         app.onNodeWithText(translated).assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun copyAndEditInMiddleOfPhrase() {
+        val phrase = Phrase(Key(1, 0), 1, Direction(), "Hola Ana", true)
+        val card = CardData(phrase, 1, "Привет, Ана", done = true)
+        val editing = mutableStateOf<CardData?>(null)
+        var submitted: Pair<Phrase, String>? = null
+        app.runOnUiThread {
+            app.activity.setContent { LiveTheme {
+                Feed(listOf(card), true) { editing.value = it }
+                editing.value?.let {
+                    CorrectionEditor(it, { editing.value = null }, false, {}) { original, text -> submitted = original to text }
+                }
+            } }
+        }
+        for ((label, expected) in listOf("Скопировать оригинал" to phrase.text, "Скопировать перевод" to card.translation)) {
+            app.onNodeWithContentDescription(label).performClick()
+            app.runOnIdle {
+                val clip = app.activity.getSystemService(ClipboardManager::class.java).primaryClip!!
+                org.junit.Assert.assertEquals(expected, clip.getItemAt(0).text.toString())
+                org.junit.Assert.assertTrue(clip.description.extras!!.getBoolean("android.content.extra.IS_SENSITIVE"))
+            }
+        }
+        app.onNodeWithContentDescription("Исправить фразу").performClick()
+        app.onNode(hasSetTextAction()).performTextClearance()
+        app.onNodeWithText("Перевести заново").assertIsNotEnabled()
+        app.onNodeWithText("Отмена").performClick()
+        app.runOnIdle { org.junit.Assert.assertNull(submitted) }
+        app.onNodeWithContentDescription("Исправить фразу").performClick()
+        app.onNode(hasSetTextAction()).performTextInputSelection(TextRange(4))
+        app.onNode(hasSetTextAction()).performTextInput(",")
+        capture("correction")
+        app.onNodeWithText("Перевести заново").performClick()
+        app.runOnIdle { org.junit.Assert.assertEquals(phrase to "Hola, Ana", submitted) }
     }
 }

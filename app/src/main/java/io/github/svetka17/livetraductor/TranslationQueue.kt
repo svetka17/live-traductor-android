@@ -56,6 +56,16 @@ class TranslationQueue(
             }
         }
         cancelDraft()
+        return enqueue(p)
+    }
+
+    // Manual translations must neither reuse a cached draft nor cancel another speaker's draft.
+    @Synchronized fun correct(p: Phrase) {
+        require(p.final && p.text.isNotBlank())
+        enqueue(p)
+    }
+
+    private fun enqueue(p: Phrase): Boolean {
         if (p.final) {
             if (finals.size >= 24) {
                 publish(Reply(p, "", failed = true))
