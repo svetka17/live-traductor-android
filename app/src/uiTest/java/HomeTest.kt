@@ -54,6 +54,8 @@ class HomeTest {
         app.onNodeWithText("Английский").performClick()
         app.onNodeWithText("English").assertIsDisplayed()
         app.onNodeWithText("Выбрать модели").performClick()
+        app.onNodeWithText("Выбрать папку").assertIsEnabled()
+        app.onNodeWithText("Выбрать файлы").assertIsEnabled()
         capture("models")
         for (pack in Pack.entries) app.onNodeWithText(pack.filename).performScrollTo().assertIsDisplayed()
         app.onNodeWithContentDescription("Назад").performClick()
@@ -137,5 +139,17 @@ class HomeTest {
         app.onNodeWithText("A−").performClick()
         app.onNodeWithText(lines.last().second).assertIsDisplayed()
         capture("live")
+    }
+
+    @Test fun automaticRussianWithSpanishSelected() {
+        val s = Screen(pair = Direction(Lang.ES, Lang.RU), packs = Pack.entries.toSet(),
+            active = true, listening = true, automatic = true, detected = Direction(Lang.RU, Lang.ES))
+        app.runOnUiThread {
+            val vm = ViewModelProvider(app.activity)[Conversation::class.java]
+            app.activity.setContent { LiveTheme { Home(s, vm, {}, {}) } }
+        }
+        app.onNodeWithText("Авто · RU → ES").assertIsDisplayed()
+        app.onNodeWithContentDescription("Автоопределение языка").assertIsOn()
+        capture("autorussian")
     }
 }

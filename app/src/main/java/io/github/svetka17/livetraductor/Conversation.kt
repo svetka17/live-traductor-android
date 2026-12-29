@@ -3,6 +3,7 @@ package io.github.svetka17.livetraductor
 import android.app.Application
 import android.net.Uri
 import android.os.SystemClock
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
@@ -16,6 +17,7 @@ data class CardData(val phrase: Phrase, val time: Long, val translation: String 
                     val correction: Phrase? = null, val retry: Boolean = false)
 
 data class Screen(
+    val importing: Pack? = null, val importReport: ImportReport? = null,
     val automatic: Boolean = false, val detected: Direction? = null,
     val buffering: Boolean = false, val hasAudio: Boolean = false, val playing: Boolean = false,
     val pair: Direction = Direction(), val packs: Set<Pack> = emptySet(),
@@ -27,6 +29,9 @@ data class Screen(
     val autoReady: Boolean get() = Pack.LID in packs && packs.ready(pair.from) && packs.ready(pair.to)
     val ready: Boolean get() = if (automatic) autoReady else packs.ready(pair.from)
     val idle get() = !playing && !active && !draining && !translating && !managing && !testing
+    fun applyMode(preferAuto: Boolean): Screen =
+        copy(automatic = preferAuto && autoReady, detected = null)
+
     fun correct(original: Phrase, input: String): Screen {
         val text = input.trim()
         if (!original.final || text.isEmpty() || Pack.MT !in packs || managing || testing) return this
@@ -68,7 +73,9 @@ class Conversation(app: Application) : AndroidViewModel(app) {
     private val engine = Vox(store.file(Pack.MT), libs)
     private val speech = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val mt = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private val mutable = MutableStateFlow(Screen(packs = store.available()))
+    private val prefs = app.getSharedPreferences("recognition", 0)
+    private val preferAuto get() = prefs.getBoolean("auto", true)
+    private val mutable = MutableStateFlow(Screen(packs = store.available()).applyMode(preferAuto))
     val state = mutable.asStateFlow()
     private val queue = TranslationQueue(engine, mt.executor, SystemClock::elapsedRealtime,
         { reply -> mutable.update { it.receive(reply) } },
@@ -84,8 +91,23 @@ class Conversation(app: Application) : AndroidViewModel(app) {
     private var recent: RecentAudio? = null
     private var playback: Job? = null
 
+    init {
+        // Only app-owned staging. No broad file permission and no background service.
+        if (!prefs.getBoolean("checkedStaging", false)) {
+            if (state.value.packs.size < Pack.entries.size) {
+                @Suppress("DEPRECATION")
+                val media = app.externalMediaDirs.firstOrNull()
+                val staged = media?.let { stagedModels(File(it, "models")) }.orEmpty()
+                if (staged.isNotEmpty()) batch { staged }
+            }
+            prefs.edit { putBoolean("checkedStaging", true) }
+        }
+    }
+
     fun automatic(enabled: Boolean) {
-        mutable.update { if (!it.idle) it else it.copy(automatic = enabled && it.autoReady, detected = null) }
+        if (!state.value.idle || !state.value.autoReady) return
+        prefs.edit { putBoolean("auto", enabled) }
+        mutable.update { it.applyMode(enabled) }
     }
 
     fun buffer(enabled: Boolean) {
@@ -204,9 +226,9 @@ class Conversation(app: Application) : AndroidViewModel(app) {
         if (s.pair == pair || s.playing || s.testing || s.managing || s.draining) return
         if (s.active) {
             stop(false)
-            resumeAfterSwitch = s.copy(pair = pair).ready
+            resumeAfterSwitch = s.copy(pair = pair).applyMode(preferAuto).ready
         }
-        mutable.update { it.copy(pair = pair, detected = null, problem = null, diagnostic = null) }
+        mutable.update { it.copy(pair = pair, problem = null, diagnostic = null).applyMode(preferAuto) }
     }
 
     fun retranslate(original: Phrase, input: String) {
@@ -234,31 +256,50 @@ class Conversation(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun manage(pack: Pack, uri: Uri?) {
+    fun importFiles(files: List<Uri>, tree: Uri? = null) = batch {
+        getApplication<Application>().contentResolver.selectedModels(files, tree)
+    }
+
+    private fun batch(inputs: () -> List<ModelInput>) = manageModels {
+        val installed = store.available()
+        val report = importMissing(inputs(), installed, { ensureActive() }) { pack, input ->
+            install(pack, input)
+        }
+        mutable.update { it.copy(importReport = report) }
+    }
+
+    fun manage(pack: Pack, uri: Uri?) = manageModels {
+        if (uri == null) store.remove(pack)
+        else checkNotNull(getApplication<Application>().contentResolver.openInputStream(uri)).use {
+            install(pack, it)
+        }
+    }
+
+    private fun CoroutineScope.install(pack: Pack, input: java.io.InputStream) {
+        mutable.update { it.copy(importing = pack) }
+        store.install(pack, input, { ensureActive() }) { file ->
+            if (pack == Pack.MT) Vox(file, libs).use { it.prepare() }
+        }
+    }
+
+    private fun manageModels(action: CoroutineScope.() -> Unit) {
         if (!state.value.idle) return
-        mutable.update { it.copy(managing = true, problem = null, diagnostic = null) }
+        mutable.update { it.copy(managing = true, problem = null, diagnostic = null, importReport = null) }
         operation = viewModelScope.launch {
             try {
-                if (pack == Pack.MT) withContext(mt) { engine.close() }
-                else withContext(speech) { recognizer.close() }
-                withContext(Dispatchers.IO) {
-                    if (uri == null) store.remove(pack)
-                    else {
-                        val input = getApplication<Application>().contentResolver.openInputStream(uri)
-                        checkNotNull(input).use {
-                            store.install(pack, it, { ensureActive() }) { file ->
-                                if (pack == Pack.MT) Vox(file, libs).use { probe -> probe.prepare() }
-                            }
-                        }
-                    }
-                }
+                withContext(mt) { engine.close() }
+                withContext(speech) { recognizer.close() }
+                withContext(Dispatchers.IO) { action() }
             } catch (_: CancellationException) { /* Staging is discarded. */ }
             catch (_: NoSpace) { report(Problem.SPACE) }
             catch (_: InvalidPack) { report(Problem.INVALID) }
             catch (_: ZipException) { report(Problem.INVALID) }
             catch (_: LinkageError) { report(Problem.INVALID) }
             catch (_: Exception) { report(Problem.FILE) }
-            finally { mutable.update { it.copy(managing = false, packs = store.available()) } }
+            finally {
+                val available = store.available()
+                mutable.update { it.copy(managing = false, importing = null, packs = available).applyMode(preferAuto) }
+            }
         }
     }
     private fun report(problem: Problem) { mutable.update { it.copy(problem = problem) } }
