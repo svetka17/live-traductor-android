@@ -12,7 +12,8 @@ import java.util.concurrent.Executors
 import java.util.zip.ZipException
 
 data class CardData(val phrase: Phrase, val time: Long, val translation: String = "",
-                    val done: Boolean = false, val truncated: Boolean = false, val failed: Boolean = false)
+                    val done: Boolean = false, val truncated: Boolean = false, val failed: Boolean = false,
+                    val correction: Phrase? = null, val retry: Boolean = false)
 
 data class Screen(
     val pair: Direction = Direction(), val packs: Set<Pack> = emptySet(),
@@ -23,11 +24,31 @@ data class Screen(
 ) {
     val ready get() = packs.ready(pair.from)
     val idle get() = !active && !draining && !translating && !managing && !testing
+    fun correct(original: Phrase, input: String): Screen {
+        val text = input.trim()
+        if (!original.final || text.isEmpty() || Pack.MT !in packs || managing || testing) return this
+        val index = cards.indexOfLast { it.phrase == original }
+        if (index < 0) return this
+        val card = cards[index]
+        if ((!card.done && !card.failed) || (card.correction != null && !card.retry)) return this
+        val request = original.copy(text = text, revision = (card.correction ?: original).revision + 1)
+        return copy(cards = cards.toMutableList().apply {
+            set(index, card.copy(correction = request, retry = false))
+        })
+    }
+
     fun receive(reply: Reply): Screen {
         val p = reply.phrase
         val index = cards.indexOfLast { it.phrase.key == p.key }
         if (index < 0) return this
         val card = cards[index]
+        // Keep the last complete pair until both halves can be replaced together.
+        if (card.correction != null) {
+            if (card.correction != p || card.retry || (!reply.done && !reply.failed)) return this
+            val result = if (reply.failed || reply.text.isBlank()) card.copy(retry = true)
+                else CardData(p, card.time, reply.text, done = true, truncated = reply.truncated)
+            return copy(cards = cards.toMutableList().apply { set(index, result) })
+        }
         if (p.revision != card.phrase.revision || p.final != card.phrase.final ||
             card.done || card.phrase.text != p.text) return this
         val replacement = card.copy(translation = reply.text, done = reply.done && p.final,
@@ -128,6 +149,20 @@ class Conversation(app: Application) : AndroidViewModel(app) {
             resumeAfterSwitch = s.packs.ready(pair.from)
         }
         mutable.update { it.copy(pair = pair, problem = null, diagnostic = null) }
+    }
+
+    fun retranslate(original: Phrase, input: String) {
+        synchronized(gate) {
+            while (true) {
+                val before = mutable.value
+                val after = before.correct(original, input)
+                if (before === after) return
+                if (mutable.compareAndSet(before, after)) {
+                    queue.correct(checkNotNull(after.cards.last { it.phrase == original }.correction))
+                    return
+                }
+            }
+        }
     }
 
     fun clear() {
