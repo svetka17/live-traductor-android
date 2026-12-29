@@ -32,7 +32,7 @@
     <string name="setup_note">Для этой пары нужны голосовой детектор, распознавание речи и переводчик. Файлы останутся на устройстве.</string>
     <string name="setup_button">Выбрать модели</string>
     <string name="pack_header">Файлы на устройстве</string>
-    <string name="pack_note">Выберите каждый файл отдельно. Для английской речи подойдёт любой из двух языковых пакетов.</string>
+    <string name="pack_note">Выберите папку с моделями или отметьте несколько файлов в «Загрузках». Уже установленные модели будут пропущены. Файлы .gz распакуются автоматически.</string>
     <string name="vad">Определение речи</string>
     <string name="asr_es">Испанский и английский</string>
     <string name="asr_ru">Русский и английский</string>
@@ -86,4 +86,15 @@
     <string name="spanish">Español</string>
     <string name="english">English</string>
     <string name="ongoing">Продолжается распознавание…</string>
+    <string name="import_folder">Выбрать папку</string>
+    <string name="import_files">Выбрать файлы</string>
+    <string name="no_files">Модели не найдены. Проверьте имена файлов или используйте «Импорт» отдельно.</string>
+    <string name="import_summary">Добавлено %1$d · Уже установлено %2$d</string>
+    <string name="import_failed">Не прошли проверку — %1$s</string>
+    <string name="missing_auto">Для автоопределения не хватает — %1$s</string>
+    <string name="auto_switch">Автоопределение языка</string>
+    <string name="manual">Авто выкл. · Речь %1$s</string>
+    <string name="detected">Авто · %1$s → %2$s</string>
+    <string name="detecting">Определяю язык…</string>
+    <string name="setup_auto">Настроить авто</string>
 </resources>

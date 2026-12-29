@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
             val permission = rememberLauncherForActivityResult(RequestPermission()) {
                 if (it) vm.start() else vm.denied()
             }
-            var settings by rememberSaveable { mutableStateOf(false) }
+            var settings by rememberSaveable { mutableStateOf(state.managing) }
             LiveTheme {
                 if (settings) {
                     BackHandler { if (state.idle) settings = false else vm.cancelOperation() }
@@ -112,6 +112,7 @@ private val rounded = RoundedCornerShape(20.dp)
     var saving by remember { mutableStateOf(false) }
     val compact = LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 510.dp.roundToPx() }
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val autoLabel = stringResource(R.string.auto_switch)
     val current = if (s.automatic && s.active) s.detected ?: s.pair else s.pair
     if (history) {
         History(archive, size) { history = false }
@@ -146,8 +147,18 @@ private val rounded = RoundedCornerShape(20.dp)
                 }
             }
             Languages(s.copy(pair = current), vm::change)
-            if (s.automatic) Text(stringResource(if (s.autoReady) R.string.auto else R.string.need_auto),
-                style = type.labelMedium, color = palette.primary, modifier = Modifier.padding(start = 8.dp))
+            if (s.ready && !compact) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                val label = when {
+                    s.automatic && s.listening && s.detected != null -> stringResource(R.string.detected, current.from.name, current.to.name)
+                    s.automatic -> stringResource(R.string.auto)
+                    else -> stringResource(R.string.manual, s.pair.from.name)
+                }
+                Text(label, Modifier.weight(1f), style = type.labelLarge, color = palette.primary)
+                if (s.autoReady) Switch(s.automatic, vm::automatic, enabled = s.idle,
+                    modifier = Modifier.semantics { contentDescription = autoLabel })
+                else TextButton(settings, enabled = s.idle) { Text(stringResource(R.string.setup_auto)) }
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp)) {
             if (s.cards.isEmpty()) Empty(s, settings, compact)
@@ -229,7 +240,7 @@ internal val Lang.flag get() = when (this) { Lang.ES -> "🇪🇸"; Lang.RU -> "
             FilledTonalIconButton({ change(pair.swap()) }, enabled = enabled,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = palette.primaryContainer)) {
                 val swap = stringResource(R.string.swap)
-                Text("→", Modifier.clearAndSetSemantics { contentDescription = swap },
+                Text("⇄", Modifier.clearAndSetSemantics { contentDescription = swap },
                     fontSize = 24.sp, color = palette.primary)
             }
             Choice(pair.to, pair.from, R.string.target, enabled) { change(Direction(pair.from, it)) }
@@ -267,6 +278,7 @@ internal val Lang.flag get() = when (this) { Lang.ES -> "🇪🇸"; Lang.RU -> "
         s.draining -> R.string.draining
         s.active && !s.listening -> R.string.preparing
         s.playing -> R.string.playing
+        s.automatic && s.listening && s.detected == null -> R.string.detecting
         s.listening -> when ((s.detected ?: s.pair).from) {
             Lang.ES -> R.string.escuchando
             Lang.RU -> R.string.listening
@@ -422,6 +434,12 @@ internal val Lang.flag get() = when (this) { Lang.ES -> "🇪🇸"; Lang.RU -> "
 }
 
 @Composable private fun ModelPage(s: Screen, vm: Conversation, back: () -> Unit) {
+    val folder = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
+        if (uri != null) vm.importFiles(emptyList(), uri)
+    }
+    val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.importFiles(uris)
+    }
     var selected by rememberSaveable { mutableStateOf<Pack?>(null) }
     var removing by remember { mutableStateOf<Pack?>(null) }
     var input by remember { mutableStateOf("") }
@@ -440,7 +458,7 @@ internal val Lang.flag get() = when (this) { Lang.ES -> "🇪🇸"; Lang.RU -> "
         if (s.managing || s.testing) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text(stringResource(if (s.managing) R.string.importing else R.string.translating),
+                Text(s.importing?.filename ?: stringResource(if (s.managing) R.string.importing else R.string.translating),
                     Modifier.padding(start = 8.dp).weight(1f))
                 TextButton(vm::cancelOperation) { Text(stringResource(R.string.cancel)) }
             }
@@ -449,6 +467,32 @@ internal val Lang.flag get() = when (this) { Lang.ES -> "🇪🇸"; Lang.RU -> "
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.pack_header), style = type.titleMedium)
             Text(stringResource(R.string.pack_note), style = type.bodyMedium, color = palette.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ folder.launch(null) }, Modifier.weight(1f), enabled = s.idle, contentPadding = PaddingValues(8.dp)) {
+                    Text(stringResource(R.string.import_folder))
+                }
+                OutlinedButton({ files.launch(arrayOf("*/*")) }, Modifier.weight(1f), enabled = s.idle,
+                    contentPadding = PaddingValues(8.dp)) { Text(stringResource(R.string.import_files)) }
+            }
+            s.importReport?.let { report ->
+                if (report.added + report.skipped + report.failed.size == 0) {
+                    Text(stringResource(R.string.no_files), color = palette.error)
+                } else {
+                    Text(stringResource(R.string.import_summary, report.added, report.skipped), color = palette.primary)
+                    if (report.failed.isNotEmpty()) Text(stringResource(R.string.import_failed,
+                        report.failed.joinToString { it.filename }), color = palette.error)
+                }
+            }
+            if (!s.autoReady) {
+                val needed = buildList {
+                    add(Pack.LID)
+                    add(Pack.VAD)
+                    if (Lang.ES in listOf(s.pair.from, s.pair.to)) add(Pack.ES)
+                    if (Lang.RU in listOf(s.pair.from, s.pair.to)) add(Pack.RU)
+                    add(Pack.MT)
+                }.filterNot { it in s.packs }
+                Text(stringResource(R.string.missing_auto, needed.joinToString { it.filename }), style = type.bodySmall)
+            }
             Pack.entries.forEach { pack ->
                 val installed = pack in s.packs
                 Surface(shape = rounded, color = palette.surface) {
