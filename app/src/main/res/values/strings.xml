@@ -24,9 +24,8 @@
     <string name="stop">Стоп</string>
     <string name="clear">Очистить</string>
     <string name="clear_title">Очистить разговор?</string>
-    <string name="clear_note">Микрофон остановится. Все фразы исчезнут без возможности восстановления.</string>
+    <string name="clear_note">Текущая лента и аудиобуфер будут очищены. Сохранённые разговоры останутся в истории.</string>
     <string name="cancel">Отмена</string>
-    <string name="local">Без интернета</string>
     <string name="empty">Говорите как обычно</string>
     <string name="empty_note">Нажмите «Начать» один раз. Под каждой фразой появится перевод.</string>
     <string name="setup">Добавьте модели</string>
@@ -66,5 +65,25 @@
     <string name="retranslate">Перевести заново</string>
     <string name="retranslating">Перевожу исправленную фразу…</string>
     <string name="retry_edit">Не удалось перевести. Нажмите карандаш, чтобы повторить.</string>
-    <string name="pause_edit">Микрофон включён · Пауза</string>
+    <string name="more">Разговор и история</string>
+    <string name="history">История</string>
+    <string name="history_note">Здесь хранятся только разговоры, сохранённые по звезде. Коснитесь даты, чтобы прочитать или экспортировать TXT. Экспортированный файл хранится отдельно.</string>
+    <string name="delete_history">Удалить сохранённый разговор?</string>
+    <string name="save">Сохранить</string>
+    <string name="saved">Готовые реплики сохранены · ⋮ → История</string>
+    <string name="export">Экспорт TXT</string>
+    <string name="exported">Файл сохранён</string>
+    <string name="buffer">Аудиобуфер · 15 секунд</string>
+    <string name="replay">↶ Слушать 15 с</string>
+    <string name="playing">Воспроизведение</string>
+    <string name="stop_replay">Остановить звук</string>
+    <string name="playback_error">Не удалось воспроизвести звук</string>
+    <string name="auto">Авто · по паузам</string>
+    <string name="need_auto">Для авто нужны TinyLID и обе стороны перевода</string>
+    <string name="lid">Автоопределение языка · по желанию</string>
+    <string name="escuchando">Escuchando…</string>
+    <string name="english_listening">Listening…</string>
+    <string name="spanish">Español</string>
+    <string name="english">English</string>
+    <string name="ongoing">Продолжается распознавание…</string>
 </resources>

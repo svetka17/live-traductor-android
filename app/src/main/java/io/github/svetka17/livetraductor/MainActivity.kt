@@ -4,6 +4,7 @@ import android.Manifest.permission.RECORD_AUDIO
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import androidx.core.net.toUri
+import androidx.core.content.edit
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
@@ -34,8 +35,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.*
 
 class MainActivity : ComponentActivity() {
     private val vm: Conversation by viewModels()
@@ -98,49 +97,115 @@ private val type @Composable get() = MaterialTheme.typography
 private val rounded = RoundedCornerShape(20.dp)
 
 @Composable internal fun Home(s: Screen, vm: Conversation, settings: () -> Unit, start: () -> Unit) {
-    var editing by remember { mutableStateOf<CardData?>(null) }
     var confirm by rememberSaveable { mutableStateOf(false) }
+    var options by remember { mutableStateOf(false) }
+    var history by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val archive = remember { Archive(java.io.File(context.noBackupFilesDir, "history")) }
+    val prefs = remember { context.getSharedPreferences("readability", 0) }
+    var size by remember { mutableIntStateOf(prefs.getInt("size", 17).coerceIn(13, 27)) }
+    fun resize(by: Int) {
+        size = (size + by).coerceIn(13, 27)
+        prefs.edit { putInt("size", size) }
+    }
+    var saving by remember { mutableStateOf(false) }
     val compact = LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 510.dp.roundToPx() }
-    Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 16.dp)) {
-        if (!compact) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(32.dp))
-            Text(stringResource(R.string.app_name), Modifier.padding(start = 9.dp).weight(1f),
-                style = type.titleLarge, fontWeight = FontWeight.Bold)
-            SettingsButton(s, settings)
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val current = if (s.automatic && s.active) s.detected ?: s.pair else s.pair
+    if (history) {
+        History(archive, size) { history = false }
+        return
+    }
+    Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 12.dp)) {
+        if (!keyboard) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Status(s) }
+                TextButton({ resize(-2) }, enabled = size > 13, modifier = Modifier.width(48.dp), contentPadding = PaddingValues(0.dp)) {
+                    Text("A−", fontSize = 15.sp)
+                }
+                TextButton({ resize(2) }, enabled = size < 27, modifier = Modifier.width(48.dp), contentPadding = PaddingValues(0.dp)) {
+                    Text("A+", fontSize = 19.sp)
+                }
+                SettingsButton(s, settings)
+                Box {
+                    IconButton({ options = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
+                    DropdownMenu(options, { options = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.history)) }, enabled = s.idle,
+                            onClick = { options = false; history = true })
+                        DropdownMenuItem(text = { Text(stringResource(if (s.autoReady) R.string.auto else R.string.need_auto)) },
+                            enabled = s.idle && (s.autoReady || s.automatic),
+                            trailingIcon = { Checkbox(s.automatic, null) },
+                            onClick = { vm.automatic(!s.automatic); options = false })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.buffer)) },
+                            trailingIcon = { Checkbox(s.buffering, null) },
+                            onClick = { vm.buffer(!s.buffering); options = false })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.stop)) },
+                            enabled = s.active || s.paused, onClick = { options = false; vm.stop(false) })
+                    }
+                }
+            }
+            Languages(s.copy(pair = current), vm::change)
+            if (s.automatic) Text(stringResource(if (s.autoReady) R.string.auto else R.string.need_auto),
+                style = type.labelMedium, color = palette.primary, modifier = Modifier.padding(start = 8.dp))
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Languages(s, vm::change) }
-            if (compact) SettingsButton(s, settings)
+        Box(Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp)) {
+            if (s.cards.isEmpty()) Empty(s, settings, compact)
+            else Feed(s.cards, Pack.MT in s.packs, size, vm::retranslate)
         }
-        Status(s)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (s.cards.isEmpty()) Empty(s, settings, compact) else Feed(s.cards, Pack.MT in s.packs) { editing = it }
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(start, Modifier.weight(1f).heightIn(min = if (compact) 50.dp else 64.dp),
-                enabled = !s.draining && s.ready, shape = rounded,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)) {
+        if (!keyboard && !compact && (s.listening || s.buffering)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 40.dp)) {
+                if (s.listening) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        listOf(7,14,20,10,16,6).forEach {
+                            Box(Modifier.width(3.dp).height(it.dp).background(palette.primary, CircleShape))
+                        }
+                    }
+                    Text(stringResource(R.string.ongoing), Modifier.weight(1f).padding(start = 8.dp),
+                        style = type.labelMedium, color = palette.primary)
+                } else Spacer(Modifier.weight(1f))
+                if (s.buffering) ReplayButton(s, vm)
+            }
+        } else if (s.buffering && !keyboard) ReplayButton(s, vm)
+        if (!keyboard || s.active) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Button(start, Modifier.weight(1f).heightIn(min = if (compact || keyboard) 48.dp else 58.dp),
+                enabled = !s.draining && s.ready && !s.playing, shape = rounded,
+                contentPadding = PaddingValues(6.dp)) {
                 if (s.active) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     repeat(2) { Box(Modifier.size(5.dp, 18.dp).background(palette.onPrimary, RoundedCornerShape(2.dp))) }
-                } else Icon(Icons.Default.PlayArrow, null, Modifier.size(26.dp))
-                Spacer(Modifier.width(6.dp))
+                } else Icon(Icons.Default.PlayArrow, null, Modifier.size(24.dp))
+                Spacer(Modifier.width(5.dp))
                 Text(stringResource(if (s.active) R.string.paused else if (s.paused) R.string.resume else R.string.start),
                     style = type.titleMedium)
             }
-            Action(R.string.stop, s.active || s.paused, { vm.stop(false) }) {
-                Box(Modifier.size(15.dp).background(LocalContentColor.current, RoundedCornerShape(3.dp)))
-            }
-            Action(R.string.clear, s.cards.isNotEmpty(), { confirm = true }) {
+            Action(R.string.save, !saving && s.cards.any { it.phrase.final && (it.done || it.failed) }, {
+                saving = true
+                scope.launch {
+                    try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { archive.save(transcript(s.cards)) }
+                        android.widget.Toast.makeText(context, R.string.saved, android.widget.Toast.LENGTH_LONG).show()
+                    } catch (_: java.io.IOException) {
+                        android.widget.Toast.makeText(context, R.string.file_error, android.widget.Toast.LENGTH_LONG).show()
+                    } finally { saving = false }
+                }
+            }) { Icon(Icons.Default.Star, null) }
+            Action(R.string.clear, s.cards.isNotEmpty() || s.hasAudio, { confirm = true }) {
                 Icon(Icons.Default.Delete, null)
             }
         }
     }
-    editing?.let { CorrectionEditor(it, { editing = null }, s.active, { vm.stop(true) }, vm::retranslate) }
     if (confirm) Confirm(R.string.clear_title, stringResource(R.string.clear_note), R.string.clear,
         { confirm = false }) { vm.clear() }
 }
+
+@Composable private fun ReplayButton(s: Screen, vm: Conversation) {
+    TextButton(vm::replay, enabled = s.hasAudio && !s.draining) {
+        Text(stringResource(if (s.playing) R.string.stop_replay else R.string.replay))
+    }
+}
+
+internal val Lang.flag get() = when (this) { Lang.ES -> "🇪🇸"; Lang.RU -> "🇷🇺"; Lang.EN -> "🇬🇧" }
 
 @Composable private fun SettingsButton(s: Screen, open: () -> Unit) {
     IconButton(open, enabled = s.idle) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
@@ -157,14 +222,14 @@ private val rounded = RoundedCornerShape(20.dp)
 
 @Composable private fun Languages(s: Screen, change: (Direction) -> Unit) {
     val pair = s.pair
-    val enabled = !s.draining && !s.managing && !s.testing
+    val enabled = !s.playing && !(s.automatic && s.active) && !s.draining && !s.managing && !s.testing
     Surface(shape = rounded, color = palette.surface) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             Choice(pair.from, pair.to, R.string.source, enabled) { change(Direction(it, pair.to)) }
             FilledTonalIconButton({ change(pair.swap()) }, enabled = enabled,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = palette.primaryContainer)) {
                 val swap = stringResource(R.string.swap)
-                Text("⇄", Modifier.clearAndSetSemantics { contentDescription = swap },
+                Text("→", Modifier.clearAndSetSemantics { contentDescription = swap },
                     fontSize = 24.sp, color = palette.primary)
             }
             Choice(pair.to, pair.from, R.string.target, enabled) { change(Direction(pair.from, it)) }
@@ -174,13 +239,15 @@ private val rounded = RoundedCornerShape(20.dp)
 
 @Composable private fun RowScope.Choice(lang: Lang, exclude: Lang, label: Int, enabled: Boolean, pick: (Lang) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    val contextLabel = stringResource(label)
     val name = mapOf(Lang.ES to R.string.es, Lang.RU to R.string.ru, Lang.EN to R.string.en)
     Box(Modifier.weight(1f)) {
         Column(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button) { expanded = true }
             .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(stringResource(label), style = type.labelMedium, color = palette.onSurfaceVariant)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(name.getValue(lang)), style = type.titleSmall)
+
+            Row(Modifier.semantics { contentDescription = contextLabel }, verticalAlignment = Alignment.CenterVertically) {
+                Text(lang.flag, Modifier.padding(end = 4.dp))
+                Text(stringResource(when (lang) { Lang.ES -> R.string.spanish; Lang.EN -> R.string.english; Lang.RU -> R.string.ru }), style = type.titleSmall)
                 Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp))
             }
         }
@@ -199,28 +266,36 @@ private val rounded = RoundedCornerShape(20.dp)
     val label = when {
         s.draining -> R.string.draining
         s.active && !s.listening -> R.string.preparing
+        s.playing -> R.string.playing
+        s.listening -> when ((s.detected ?: s.pair).from) {
+            Lang.ES -> R.string.escuchando
+            Lang.RU -> R.string.listening
+            Lang.EN -> R.string.english_listening
+        }
         s.translating -> R.string.translating
-        s.listening -> R.string.listening
         !s.ready -> R.string.missing
         s.paused -> R.string.paused
         else -> R.string.ready
     }
     if (s.problem != null) {
+        Column {
         ProblemText(s.problem)
         if (s.problem == Problem.PERMISSION) TextButton({
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 ("package:" + context.packageName).toUri()))
         }) { Text(stringResource(R.string.app_settings)) }
+        }
     } else Row(Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).background(if (s.active) palette.primary else palette.outline, CircleShape))
         Text(stringResource(label), Modifier.padding(start = 7.dp).weight(1f), style = type.labelLarge)
-        Text(stringResource(R.string.local), style = type.labelMedium, color = palette.onSurfaceVariant)
+
     }
 }
 
 @Composable private fun ProblemText(problem: Problem) {
     val msg = when (problem) {
+        Problem.PLAYBACK -> R.string.playback_error
         Problem.MIC -> R.string.mic_error
         Problem.PERMISSION -> R.string.permission
         Problem.GAP -> R.string.gap_error
@@ -258,51 +333,63 @@ private val rounded = RoundedCornerShape(20.dp)
     }
 }
 
-@Composable internal fun Feed(cards: List<CardData>, canTranslate: Boolean, edit: (CardData) -> Unit) {
+@Composable internal fun Feed(cards: List<CardData>, canTranslate: Boolean, size: Int = 17,
+                              submit: (Phrase, String) -> Unit) {
     val list = rememberLazyListState()
     val dragging by list.interactionSource.collectIsDraggedAsState()
     var follow by rememberSaveable { mutableStateOf(true) }
+    var edit by remember { mutableStateOf<Phrase?>(null) }
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue()) }
     val scope = rememberCoroutineScope()
+    BackHandler(edit != null) { edit = null }
     LaunchedEffect(dragging, list.isScrollInProgress) {
         if (dragging) follow = false
-        if (!list.isScrollInProgress && !list.canScrollForward) follow = true
+        if (!list.isScrollInProgress && !list.canScrollForward && edit == null) follow = true
     }
-    LaunchedEffect(cards.last(), follow) {
-        if (follow && !dragging) {
+    LaunchedEffect(cards.last(), follow, edit) {
+        if (edit == null && follow && !dragging) {
             list.scrollToItem(cards.lastIndex)
             list.scrollBy(Float.MAX_VALUE)
         }
     }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(cards, key = { "${it.phrase.key.sessionId}-${it.phrase.key.segmentId}" }) { card ->
+        LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(cards, key = { _, c -> "${c.phrase.key.sessionId}-${c.phrase.key.segmentId}" }) { index, card ->
                 val p = card.phrase
-                Surface(shape = rounded, color = palette.surface) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                val editing = edit == p
+                Surface(shape = RoundedCornerShape(16.dp), color = palette.surface) {
+                    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, bottom = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(p.pair.from.name, color = palette.onSurfaceVariant, style = type.labelLarge)
-                            Text(remember(card.time) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(card.time)) },
-                                Modifier.weight(1f).padding(start = 10.dp), style = type.labelMedium, color = palette.onSurfaceVariant)
+                            Text(remember(card.time) { clockLabel(card.time) }, Modifier.weight(1f),
+                                style = type.labelMedium, color = palette.onSurfaceVariant)
                             if (!card.done && !card.failed) Text(stringResource(R.string.draft),
-                                Modifier.background(palette.primaryContainer, CircleShape).padding(10.dp,4.dp),
+                                Modifier.background(palette.primaryContainer, CircleShape).padding(8.dp,3.dp),
                                 color = palette.onPrimaryContainer, style = type.labelMedium)
-                            if (canTranslate && p.final && (card.done || card.failed) &&
+                            if (edit == null && canTranslate && p.final && (card.done || card.failed) &&
                                 (card.correction == null || card.retry)) {
-                                IconButton({ edit(card) }) {
-                                    Icon(Icons.Default.Edit, stringResource(R.string.edit_phrase))
-                                }
+                                IconButton({
+                                    val initial = (card.correction ?: p).text
+                                    field = androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(initial.length))
+                                    edit = p
+                                    scope.launch { list.scrollToItem(index) }
+                                }) { Icon(Icons.Default.Edit, stringResource(R.string.edit_phrase), Modifier.size(19.dp)) }
                             }
-                            CopyButton(p.text, R.string.copy_source)
+                            CopyButton(if (editing) field.text else p.text, R.string.copy_source)
                         }
-                        Text(p.text, Modifier.padding(top = 5.dp), style = type.bodyLarge, fontSize = 18.sp)
-                        HorizontalDivider(Modifier.padding(vertical = 12.dp), color = palette.outlineVariant)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(p.pair.to.name, Modifier.weight(1f), color = palette.primary, style = type.labelLarge)
+                        if (editing) {
+                            CorrectionEditor(p, field, { field = it }, { edit = null }, size) {
+                                submit(p, field.text)
+                                edit = null
+                            }
+                        } else SpeechLine(p.pair.from, p.text, size, false)
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.Top) {
+                            Box(Modifier.weight(1f)) {
+                                if (card.failed) Text(stringResource(R.string.failed), color = palette.error)
+                                else SpeechLine(p.pair.to, card.translation.ifBlank { "…" }, size + 3, true)
+                            }
                             if (!card.failed) CopyButton(card.translation, R.string.copy_target)
                         }
-                        if (card.failed) Text(stringResource(R.string.failed), color = palette.error)
-                        else Text(card.translation.ifBlank { "…" }, Modifier.padding(top = 4.dp),
-                            style = type.headlineSmall, fontWeight = FontWeight.Medium, color = palette.primary)
                         if (card.retry) Text(stringResource(R.string.retry_edit), color = palette.error)
                         else if (card.correction != null) Text(stringResource(R.string.retranslating), color = palette.primary)
                         if (card.truncated) Text(stringResource(R.string.truncated), color = palette.error)
@@ -310,8 +397,27 @@ private val rounded = RoundedCornerShape(20.dp)
                 }
             }
         }
-        if (!follow) Button({ scope.launch { list.scrollToItem(cards.lastIndex); list.scrollBy(Float.MAX_VALUE); follow = true } },
+        if (!follow && edit == null) Button({ scope.launch { list.scrollToItem(cards.lastIndex); list.scrollBy(Float.MAX_VALUE); follow = true } },
             Modifier.align(Alignment.BottomCenter).padding(8.dp)) { Text(stringResource(R.string.latest)) }
+    }
+}
+
+@Composable private fun SpeechLine(lang: Lang, text: String, size: Int, target: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(lang.flag, Modifier.clearAndSetSemantics { contentDescription = lang.name }, fontSize = 17.sp,
+            lineHeight = (size + 6).sp)
+        val dark = isSystemInDarkTheme()
+        val annotated = remember(text, dark) {
+            androidx.compose.ui.text.buildAnnotatedString {
+                append(text)
+                val style = androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold,
+                    background = if (dark) Color(0xFF604B16) else Color(0xFFFFEDB1))
+                for (range in highlights(text)) addStyle(style, range.first, range.last + 1)
+            }
+        }
+        Text(annotated, Modifier.padding(end = 4.dp), fontSize = size.sp, lineHeight = (size + 6).sp,
+            fontWeight = if (target) FontWeight.Medium else FontWeight.Normal,
+            color = if (target) palette.primary else palette.onSurface)
     }
 }
 
@@ -348,6 +454,7 @@ private val rounded = RoundedCornerShape(20.dp)
                 Surface(shape = rounded, color = palette.surface) {
                     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp)) {
                         Text(stringResource(when (pack) {
+                            Pack.LID -> R.string.lid
                             Pack.VAD -> R.string.vad
                             Pack.ES -> R.string.asr_es
                             Pack.RU -> R.string.asr_ru

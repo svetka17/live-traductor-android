@@ -52,7 +52,7 @@ class HomeTest {
         app.onNodeWithContentDescription("Поменять языки местами").performClick()
         app.onNodeWithText("Русский").performClick()
         app.onNodeWithText("Английский").performClick()
-        app.onNodeWithText("Английский").assertIsDisplayed()
+        app.onNodeWithText("English").assertIsDisplayed()
         app.onNodeWithText("Выбрать модели").performClick()
         capture("models")
         for (pack in Pack.entries) app.onNodeWithText(pack.filename).performScrollTo().assertIsDisplayed()
@@ -89,14 +89,10 @@ class HomeTest {
     @Test fun copyAndEditInMiddleOfPhrase() {
         val phrase = Phrase(Key(1, 0), 1, Direction(), "Hola Ana", true)
         val card = CardData(phrase, 1, "Привет, Ана", done = true)
-        val editing = mutableStateOf<CardData?>(null)
         var submitted: Pair<Phrase, String>? = null
         app.runOnUiThread {
             app.activity.setContent { LiveTheme {
-                Feed(listOf(card), true) { editing.value = it }
-                editing.value?.let {
-                    CorrectionEditor(it, { editing.value = null }, false, {}) { original, text -> submitted = original to text }
-                }
+                Feed(listOf(card), true) { original, text -> submitted = original to text }
             } }
         }
         for ((label, expected) in listOf("Скопировать оригинал" to phrase.text, "Скопировать перевод" to card.translation)) {
@@ -115,8 +111,31 @@ class HomeTest {
         app.onNodeWithContentDescription("Исправить фразу").performClick()
         app.onNode(hasSetTextAction()).performTextInputSelection(TextRange(4))
         app.onNode(hasSetTextAction()).performTextInput(",")
+        app.onNodeWithText(card.translation).assertIsDisplayed()
         capture("correction")
         app.onNodeWithText("Перевести заново").performClick()
         app.runOnIdle { org.junit.Assert.assertEquals(phrase to "Hola, Ana", submitted) }
+    }
+
+    @Test fun liveConversationAndFontControls() {
+        val lines = listOf(
+            "La cita es el 12 de marzo a las 10:30." to "Приём 12 марта в 10:30.",
+            "Son 24,50 € en total." to "Итого 24,50 €.",
+            "Lo que sí tiene que traer es…" to "Что вам обязательно нужно принести, так это…"
+        )
+        val cards = lines.mapIndexed { i, (src, dst) ->
+            CardData(Phrase(Key(1,i), 1, Direction(), src, i != 2), 67325000L + i*7000, dst, done = i != 2)
+        }
+        val screen = Screen(packs = Pack.entries.toSet(), active = true, listening = true, cards = cards)
+        app.runOnUiThread {
+            val vm = ViewModelProvider(app.activity)[Conversation::class.java]
+            app.activity.setContent { LiveTheme { Home(screen, vm, {}, {}) } }
+        }
+        app.onNodeWithText("Escuchando…").assertIsDisplayed()
+        app.onNodeWithText("Сохранить").assertIsEnabled()
+        app.onNodeWithText("A+").performClick()
+        app.onNodeWithText("A−").performClick()
+        app.onNodeWithText(lines.last().second).assertIsDisplayed()
+        capture("live")
     }
 }
